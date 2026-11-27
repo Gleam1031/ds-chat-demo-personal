@@ -45,3 +45,6 @@ scripts/.stats-out/
 # Internal dev log: keep local only (contains local paths, device info, troubleshooting notes)
 DEVLOG*.md
 *.internal.md
+
+# ---- 内置背景素材（构建产物，不入库）----
+dist/defaults/
