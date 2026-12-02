@@ -1,0 +1,2 @@
+# 补丁文件必须保持 LF：Windows 下若被 checkout 成 CRLF，git apply / 反向校验会整片失败
+patches/*.patch -text
