@@ -377,6 +377,49 @@ index 7a66a71..a20e51e 100644
            <IconButton
              size="m"
              tone="primary"
+diff --git a/src/components/messages/AssistantMessage.tsx b/src/components/messages/AssistantMessage.tsx
+index cfeb9e0..a165feb 100644
+--- a/src/components/messages/AssistantMessage.tsx
++++ b/src/components/messages/AssistantMessage.tsx
+@@ -3,6 +3,7 @@ import clsx from 'clsx'
+ import { memo } from 'react'
+ import { IconRefreshOutline16, IconWarningOutline16 } from '../base/icons.js'
+ import { describeReply } from '../../services/chat/describe.js'
++import { useSettings } from '../../services/settings.js'
+ import { canContinueReply } from '../../services/chat/reply.js'
+ import { continueReply, regenerateReply } from '../../services/chat/store.js'
+ import { stopReadAloud } from '../../services/speech/readAloud.js'
+@@ -46,9 +47,13 @@ export const AssistantMessage = memo(function AssistantMessage({
+   const t = useTranslate()
+   const view = useReplyView(message, streaming)
+   const panelEntry = useSearchPanel((state) => state.entry)
+-  const notice = streaming ? null : describeReply(message)
+-  // 安全拒绝：已下发的思考与正文按协议丢弃，只显示模板答复。
+-  const refused = message.stopReason === 'refusal'
++  // 仅「严格审核」档位按协议隐藏被拒内容；默认档位保留已输出内容并加截断标注
++  const strictGuard = useSettings((state) => state.contentGuard) === 'strict'
++  const refusal = message.stopReason === 'refusal'
++  const refused = refusal && strictGuard
++  // 只有确实输出了内容才显示「被截断」标注；完全没有正文时仍走拒答文案
++  const truncated = refusal && !strictGuard && !!view.answer?.text.trim()
++  const notice = streaming || truncated ? null : describeReply(message)
+   const answer = refused ? null : view.answer
+   const responseText = [answer?.text, notice?.presentation === 'response' ? notice.text : null]
+     .filter(Boolean)
+@@ -66,6 +71,13 @@ export const AssistantMessage = memo(function AssistantMessage({
+           hasResponse={!!responseText}
+         />
+       )}
++      {truncated ? (
++        // 默认档位：内容保留，但必须说明它被安全机制截断了，避免被当成完整回答
++        <div className={styles.notice}>
++          <IconWarningOutline16 />
++          <span>{t('replyTruncated')}</span>
++        </div>
++      ) : null}
+       {answer ? (
+         <Markdown
+           className="ds-assistant-message-main-content"
 diff --git a/src/components/messages/UserMessage.module.css b/src/components/messages/UserMessage.module.css
 index bad5dcc..4aa199c 100644
 --- a/src/components/messages/UserMessage.module.css
@@ -1112,7 +1155,7 @@ index 860646a..027e11f 100644
  
 +
 diff --git a/src/components/settings/SettingsDialog.tsx b/src/components/settings/SettingsDialog.tsx
-index a74b591..d95e148 100644
+index a74b591..6b65fa9 100644
 --- a/src/components/settings/SettingsDialog.tsx
 +++ b/src/components/settings/SettingsDialog.tsx
 @@ -1,6 +1,7 @@
@@ -1123,7 +1166,7 @@ index a74b591..d95e148 100644
    IconDarkOutline16,
    IconDataOutline16,
    IconDownloadOutline16,
-@@ -17,6 +18,7 @@ import {
+@@ -17,9 +18,11 @@ import {
  } from '../../services/chat/backup.js'
  import { useIsMobile } from '../../app/viewport.js'
  import { useChatStore } from '../../services/chat/store.js'
@@ -1131,7 +1174,11 @@ index a74b591..d95e148 100644
  import { regionCodes, getRegionName, provinces } from '../../services/location.js'
  import {
    isChineseBrowser,
-@@ -31,7 +33,10 @@ import { useTranslate, type TranslationKey, type TranslationMessage } from '../.
++  setContentGuard,
+   setLocale,
+   setLocation,
+   setThemePreference,
+@@ -31,7 +34,10 @@ import { useTranslate, type TranslationKey, type TranslationMessage } from '../.
  import { Button } from '../base/Button.js'
  import { Modal } from '../base/Modal.js'
  import { Select } from '../base/Select.js'
@@ -1142,7 +1189,7 @@ index a74b591..d95e148 100644
  import { ApiKeyConfirm, ApiKeyField, useApiKeyEditor } from './ApiKeyField.js'
  import { closeSettings, useSettingsDialog, type SettingsSection } from './settingsDialogState.js'
  import styles from './Settings.module.css'
-@@ -65,19 +70,37 @@ const SettingsContent = () => {
+@@ -65,19 +71,37 @@ const SettingsContent = () => {
    const historyDelete = useHistoryDelete()
    const replacingHistory = useChatStore((state) => state.importingHistory)
    const historyBusy = historyImport.busy || historyDelete.busy || replacingHistory
@@ -1181,16 +1228,18 @@ index a74b591..d95e148 100644
          <div role="tablist" className={styles.navigation}>
            {sections.map((item) => (
              <button
-@@ -100,6 +123,8 @@ const SettingsContent = () => {
+@@ -99,7 +123,10 @@ const SettingsContent = () => {
+               <ThemeSetting />
                <LocaleSetting />
                <TtsVoiceSetting />
++              <ContentGuardSetting />
                <LocationSetting />
 +              <UiBeautySetting onOpen={() => setSubPage('ui-beauty')} />
 +              <PersonalizationSetting onOpen={() => setSubPage('personalization')} />
              </>
            ) : (
              <>
-@@ -125,6 +150,8 @@ const SettingsContent = () => {
+@@ -125,6 +152,8 @@ const SettingsContent = () => {
              </>
            )}
          </div>
@@ -1199,7 +1248,7 @@ index a74b591..d95e148 100644
        </Modal>
        {historyImport.file ? <ImportConfirm historyImport={historyImport} /> : null}
        {historyDelete.opened ? <DeleteAllConfirm historyDelete={historyDelete} /> : null}
-@@ -269,6 +296,68 @@ const LocationSetting = () => {
+@@ -269,6 +298,90 @@ const LocationSetting = () => {
    )
  }
  
@@ -1225,6 +1274,28 @@ index a74b591..d95e148 100644
 +)
 +
 +/** UI 美化入口：总开关直接放在这一行（= 原壁纸总开关），点文字或箭头进子页面 */
++/** 内容审核档位：标准（默认检查 + 保留已输出内容）/ 严格（最高强度 + 按协议隐藏） */
++const ContentGuardSetting = () => {
++  const t = useTranslate()
++  const strict = useSettings((state) => state.contentGuard) === 'strict'
++  return (
++    <SettingCell
++      label={t('settingsContentGuard')}
++      description={t(
++        strict ? 'settingsContentGuardStrictHint' : 'settingsContentGuardStandardHint'
++      )}
++      status={null}
++      action={
++        <Switch
++          checked={strict}
++          label={t('settingsContentGuard')}
++          onChange={(checked) => setContentGuard(checked ? 'strict' : 'standard')}
++        />
++      }
++    />
++  )
++}
++
 +const UiBeautySetting = ({ onOpen }: { onOpen: () => void }) => {
 +  const t = useTranslate()
 +  const master = useWallpapers((state) => state.master)
@@ -1268,7 +1339,7 @@ index a74b591..d95e148 100644
  const LocaleSetting = () => {
    const t = useTranslate()
    const locale = useSettings((state) => state.locale)
-@@ -304,8 +393,9 @@ const TtsVoiceSetting = () => {
+@@ -304,8 +417,9 @@ const TtsVoiceSetting = () => {
            ariaLabel={t('settingsTtsVoice')}
            value={ttsVoice}
            options={[
@@ -2132,7 +2203,7 @@ index 0000000..8aab88b
 +  )
 +}
 diff --git a/src/i18n/en.ts b/src/i18n/en.ts
-index 2d49027..c3f5996 100644
+index 2d49027..c8a1091 100644
 --- a/src/i18n/en.ts
 +++ b/src/i18n/en.ts
 @@ -6,6 +6,16 @@ export const en = {
@@ -2152,12 +2223,18 @@ index 2d49027..c3f5996 100644
    untitledChat: 'New chat',
    sessionLoading: 'Loading chats...',
    sessionListLoadFailed: 'Unable to load the chat list. Please try again.',
-@@ -97,6 +107,44 @@ export const en = {
+@@ -97,6 +107,50 @@ export const en = {
    settingsLocationProvince: 'Select province/region',
    settingsLocationCity: 'Select city',
    settingsLocationRegion: 'Select country or region',
 +  settingsUiBeauty: 'UI styling',
 +  settingsUiBeautyHint: 'Wallpapers and the transparent chat box',
++  settingsContentGuard: 'Content screening',
++  settingsContentGuardStandardHint:
++    'Standard: platform default checks, and partial output is kept when blocked (recommended)',
++  settingsContentGuardStrictHint:
++    'Strict: maximum screening; blocked replies are hidden entirely',
++  replyTruncated: 'This reply was cut off by the safety system. The text above is what had been generated.',
 +  settingsPersonalization: 'Personalization',
 +  settingsPersonalizationHint: 'System prompt and thinking intensity',
 +  personalizationBack: 'Back',
@@ -2197,7 +2274,7 @@ index 2d49027..c3f5996 100644
    settingDialogAsideGeneralOptionLabel: 'General',
    settingDialogAsideDataOptionLabel: 'Data',
    avatarMenuSettingsDialogThemeItemLabel: 'Theme',
-@@ -144,6 +192,7 @@ export const en = {
+@@ -144,6 +198,7 @@ export const en = {
    deactivatedSearchTooltip: 'Search the web when necessary',
    search: 'Search',
    uploadFile: 'Upload files',
@@ -2206,7 +2283,7 @@ index 2d49027..c3f5996 100644
    uploadMaxMBSize: 'File exceeds the size limit ({size} MB). Please adjust and try again.',
    uploadMaxFiles: 'You can upload up to {count} files',
 diff --git a/src/i18n/zh.ts b/src/i18n/zh.ts
-index d99f058..b7dc9e5 100644
+index d99f058..7469cc4 100644
 --- a/src/i18n/zh.ts
 +++ b/src/i18n/zh.ts
 @@ -4,6 +4,15 @@ export const zh = {
@@ -2225,12 +2302,16 @@ index d99f058..b7dc9e5 100644
    untitledChat: '新对话',
    sessionLoading: '正在加载对话...',
    sessionListLoadFailed: '对话列表加载失败，请重试',
-@@ -92,6 +101,44 @@ export const zh = {
+@@ -92,6 +101,48 @@ export const zh = {
    settingsLocationProvince: '请选择省份/地区',
    settingsLocationCity: '请选择市',
    settingsLocationRegion: '请选择国家或地区',
 +  settingsUiBeauty: 'UI 美化',
 +  settingsUiBeautyHint: '壁纸与透明聊天框',
++  settingsContentGuard: '内容审核',
++  settingsContentGuardStandardHint: '标准：平台默认检查，被拒时保留已输出内容（推荐用于证据整理）',
++  settingsContentGuardStrictHint: '严格：最高强度审核，被拒时隐藏全部已输出内容',
++  replyTruncated: '此回复在生成过程中被安全机制截断，以上是已输出的部分内容。',
 +  settingsPersonalization: '个性化',
 +  settingsPersonalizationHint: '系统提示词与思考强度',
 +  personalizationBack: '返回',
@@ -2270,7 +2351,7 @@ index d99f058..b7dc9e5 100644
    settingDialogAsideGeneralOptionLabel: '通用设置',
    settingDialogAsideDataOptionLabel: '数据管理',
    avatarMenuSettingsDialogThemeItemLabel: '主题',
-@@ -136,6 +183,7 @@ export const zh = {
+@@ -136,6 +187,7 @@ export const zh = {
    deactivatedSearchTooltip: '按需搜索网页',
    search: '智能搜索',
    uploadFile: '上传文件',
@@ -2297,10 +2378,10 @@ index 27cd0d3..a8a408e 100644
  
  createRoot(document.getElementById('root') as HTMLElement).render(<App />)
 diff --git a/src/services/api/types.ts b/src/services/api/types.ts
-index 57345b0..9e19088 100644
+index 57345b0..08b5704 100644
 --- a/src/services/api/types.ts
 +++ b/src/services/api/types.ts
-@@ -176,7 +176,8 @@ export type CreateMessageRequest = {
+@@ -176,9 +176,15 @@ export type CreateMessageRequest = {
    model: ChatModel
    system: string
    messages: MessageParam[]
@@ -2308,8 +2389,16 @@ index 57345b0..9e19088 100644
 +  /** budget_tokens 是思考强度挡位；服务端接受该字段（实测 200），是否精细生效由服务端决定 */
 +  thinking: { type: 'enabled' | 'disabled'; budget_tokens?: number }
    tools: (DeepseekWebSearchTool | DeepseekReadUrlTool)[]
-   safety_check: { level: 'high' }
+-  safety_check: { level: 'high' }
++  /**
++   * DeepSeek 扩展字段，官方文档标注可空。
++   * low = 平台默认检查（与不传等价）；high = 开启基础风控，审核模型的输入与输出。
++   * 本应用默认走 low，避免「引用网暴证据做整理」被误判成生成违规内容。
++   */
++  safety_check: { level: 'low' | 'high' }
    title?: { enabled: boolean }
+ }
+ 
 diff --git a/src/services/chat/db.ts b/src/services/chat/db.ts
 index a1f58ea..eecdef8 100644
 --- a/src/services/chat/db.ts
@@ -2380,18 +2469,42 @@ index 0000000..02819d7
 +  return { pinned, others: sessions.filter((session) => !pinnedSet.has(session.id)) }
 +}
 diff --git a/src/services/chat/reply.ts b/src/services/chat/reply.ts
-index 85322eb..042a457 100644
+index 85322eb..09327ec 100644
 --- a/src/services/chat/reply.ts
 +++ b/src/services/chat/reply.ts
-@@ -6,6 +6,7 @@ import type {
+@@ -6,6 +6,8 @@ import type {
    OutputBlockStart,
    TextBlockParam,
  } from '../api/types.js'
 +import { showToast } from '../../components/base/toastState.js'
++import { useSettings } from '../settings.js'
  import type {
    AssistantMessage,
    FileAttachment,
-@@ -296,6 +297,43 @@ export const getContextRounds = (history: Message[]): [UserMessage, AssistantMes
+@@ -138,7 +140,8 @@ export const applyEvent = (
+ 
+ /**
+  * 回复结束：未结束的思考块以当前时间收尾。
+- * 安全拒绝（stop_reason: refusal）时已下发的思考与正文不能撤回，按协议要求由客户端丢弃，只保留工具块。
++ * 只有「严格审核」档位才按协议丢弃已下发的思考与正文（官方要求：响应以拒答结束时删除已展示的回答）；
++ * 默认档位保留已输出内容，由界面标注「已被截断」，避免证据整理这类用途整段成果被销毁。
+  */
+ export const settleReply = (
+   reply: AssistantMessage,
+@@ -150,7 +153,11 @@ export const settleReply = (
+   status,
+   error,
+   blocks: reply.blocks.flatMap((block): ReplyBlock[] => {
+-    if (reply.stopReason === 'refusal' && (block.type === 'thinking' || block.type === 'text')) {
++    if (
++      useSettings.getState().contentGuard === 'strict' &&
++      reply.stopReason === 'refusal' &&
++      (block.type === 'thinking' || block.type === 'text')
++    ) {
+       return []
+     }
+     return block.type === 'thinking' && block.startedAt !== undefined && block.endedAt === undefined
+@@ -296,6 +303,43 @@ export const getContextRounds = (history: Message[]): [UserMessage, AssistantMes
    return rounds
  }
  
@@ -2435,7 +2548,7 @@ index 85322eb..042a457 100644
  /**
   * 把会话转成请求的 messages：只保留「提问 + 有回答的回复」成对的轮次，最后接上本轮提问。
   * 失败或没有回答的轮次不进上下文。续写时末尾再带上本轮 assistant。
-@@ -339,7 +377,12 @@ export const toRequestMessages = (
+@@ -339,7 +383,12 @@ export const toRequestMessages = (
        messages.push(assistant)
      }
    }
@@ -2588,7 +2701,7 @@ index 0000000..23a6b8f
 +  return hits.sort((a, b) => b.session.updatedAt - a.session.updatedAt).slice(0, limit)
 +}
 diff --git a/src/services/chat/store.ts b/src/services/chat/store.ts
-index 32e74a5..93c1f50 100644
+index 32e74a5..6e4fcf0 100644
 --- a/src/services/chat/store.ts
 +++ b/src/services/chat/store.ts
 @@ -4,7 +4,9 @@ import { ApiError, streamMessage } from '../api/client.js'
@@ -2610,7 +2723,23 @@ index 32e74a5..93c1f50 100644
    settleReply,
    toRequestMessages,
  } from './reply.js'
-@@ -996,13 +999,20 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
+@@ -38,8 +41,13 @@ const MODEL: ChatModel = 'deepseek-flash'
+ const SYSTEM_PROMPT = '该助手为DeepSeek，由深度求索公司创造。'
+ /** 保留最近打开的详情；当前会话、生成中及尚未成功保存的会话不淘汰。 */
+ const SESSION_CACHE_LIMIT = 5
+-/** 安全审核固定开启，所有请求都走扩展模式 */
+-const SAFETY_CHECK = { level: 'high' } as const
++/**
++ * 内容审核档位 → 请求的 safety_check.level。
++ * standard 走 low（平台默认检查，与不传等价），只有 strict 才用 high（最高强度、审核输入与输出）。
++ */
++const safetyCheckOf = (guard: 'standard' | 'strict'): { level: 'low' | 'high' } => ({
++  level: guard === 'strict' ? 'high' : 'low',
++})
+ /** 服务端判定 file_id 失效后，重新补传并重发的最多次数（不含首次请求） */
+ const FILE_RETRY_LIMIT = 2
+ /** 退避基数，第 n 次重试等待 2^n 倍；连续失败达到上限就放弃，把原始报错展示出来 */
+@@ -996,14 +1004,21 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
            initial.thinking ?? false,
            latestReminder
          )
@@ -2628,13 +2757,15 @@ index 32e74a5..93c1f50 100644
 +            system,
              messages,
 -            thinking: { type: initial.thinking ? 'enabled' : 'disabled' },
+-            safety_check: SAFETY_CHECK,
 +            thinking: initial.thinking
 +              ? { type: 'enabled', budget_tokens: budget }
 +              : { type: 'disabled' },
-             safety_check: SAFETY_CHECK,
++            safety_check: safetyCheckOf(settings.contentGuard),
              tools: serverTools(initial.search ?? false),
              ...(titleRequests.has(controller) ? { title: { enabled: true } } : {}),
-@@ -1090,5 +1100,12 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
+           },
+@@ -1090,5 +1105,12 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
        ),
      }))
      persist(sessionId)
@@ -2648,19 +2779,26 @@ index 32e74a5..93c1f50 100644
    }
  }
 diff --git a/src/services/settings.ts b/src/services/settings.ts
-index 078543b..8859089 100644
+index 078543b..9ed0a66 100644
 --- a/src/services/settings.ts
 +++ b/src/services/settings.ts
-@@ -7,7 +7,7 @@ export type Locale = 'zh-CN' | 'en-US'
+@@ -7,7 +7,14 @@ export type Locale = 'zh-CN' | 'en-US'
  /** 主题偏好；默认跟随系统 */
  export type ThemePreference = 'light' | 'dark' | 'system'
  
 -/** 本机设置，存 localStorage：API Key、语言、主题、位置、朗读音色、深度思考与智能搜索开关、侧边栏收起状态 */
++/**
++ * 内容审核档位。
++ * standard：请求 safety_check=low（平台默认检查），被拒时保留已输出内容并标注；
++ * strict：请求 safety_check=high（最高强度），被拒时按协议隐藏全部已输出内容。
++ */
++export type ContentGuard = 'standard' | 'strict'
++
 +/** 本机设置，存 localStorage：API Key、语言、主题、位置、朗读音色、深度思考与智能搜索开关、侧边栏收起状态、个性化 */
  type Settings = {
    apiKey: string | null
    locale: Locale
-@@ -17,6 +17,16 @@ type Settings = {
+@@ -17,6 +24,22 @@ type Settings = {
    thinking: boolean
    search: boolean
    siderCollapsed: boolean
@@ -2674,16 +2812,23 @@ index 078543b..8859089 100644
 +  glassOn: boolean
 +  /** 玻璃不透明度 0..100：0 = 完全隐形（壁纸原样露出），100 = 完全实心 */
 +  glassOpacity: number
++  /**
++   * 内容审核档位：
++   * - standard（默认）：请求用 safety_check=low（平台默认检查），被拒时保留已输出的部分内容并标注
++   * - strict：请求用 safety_check=high（最高强度），被拒时按协议隐藏全部已输出内容
++   */
++  contentGuard: ContentGuard
  }
  
  const KEYS = {
-@@ -28,8 +38,22 @@ const KEYS = {
+@@ -28,8 +51,23 @@ const KEYS = {
    thinking: 'chat-demo:thinking',
    search: 'chat-demo:search',
    siderCollapsed: 'chat-demo:sider-collapsed',
 +  systemPrompt: 'chat-demo:system-prompt',
 +  thinkingLevel: 'chat-demo:thinking-level',
 +  autoRead: 'chat-demo:auto-read',
++  contentGuard: 'chat-demo:content-guard',
 +  glass: 'chat-demo:glass',
  } as const
  
@@ -2700,7 +2845,7 @@ index 078543b..8859089 100644
  const read = (key: string) => {
    try {
      return localStorage.getItem(key)
-@@ -84,8 +108,49 @@ const initialThemePreference = (): ThemePreference => {
+@@ -84,8 +122,53 @@ const initialThemePreference = (): ThemePreference => {
    return saved === 'light' || saved === 'dark' ? saved : 'system'
  }
  
@@ -2708,6 +2853,10 @@ index 078543b..8859089 100644
 -const initialTtsVoice = (): TtsVoice => (read(KEYS.ttsVoice) === 'tide' ? 'tide' : 'stella')
 +/** 未保存过时使用 tide（暗潮）；显式选过 stella（海星）的保留 */
 +const initialTtsVoice = (): TtsVoice => (read(KEYS.ttsVoice) === 'stella' ? 'stella' : 'tide')
++
++/** 默认 standard：只走平台默认检查，且保留被拒内容，避免证据整理时整段回答被销毁 */
++const initialContentGuard = (): ContentGuard =>
++  read(KEYS.contentGuard) === 'strict' ? 'strict' : 'standard'
 +
 +const initialThinkingLevel = (): number => {
 +  const saved = Number.parseInt(read(KEYS.thinkingLevel) ?? '', 10)
@@ -2752,18 +2901,19 @@ index 078543b..8859089 100644
  
  export const useSettings = create<Settings>(() => ({
    apiKey: read(KEYS.apiKey),
-@@ -96,6 +161,10 @@ export const useSettings = create<Settings>(() => ({
+@@ -96,6 +179,11 @@ export const useSettings = create<Settings>(() => ({
    thinking: read(KEYS.thinking) === 'true',
    search: read(KEYS.search) === 'true',
    siderCollapsed: read(KEYS.siderCollapsed) === 'true',
 +  systemPrompt: read(KEYS.systemPrompt) ?? '',
 +  thinkingLevel: initialThinkingLevel(),
 +  autoRead: read(KEYS.autoRead) === 'true',
++  contentGuard: initialContentGuard(),
 +  ...initialGlass(),
  }))
  
  export const setLocale = (locale: Locale) => {
-@@ -138,3 +207,59 @@ export const setSiderCollapsed = (siderCollapsed: boolean) => {
+@@ -138,3 +226,64 @@ export const setSiderCollapsed = (siderCollapsed: boolean) => {
    write(KEYS.siderCollapsed, String(siderCollapsed))
    useSettings.setState({ siderCollapsed })
  }
@@ -2791,6 +2941,11 @@ index 078543b..8859089 100644
 +export const setAutoRead = (autoRead: boolean) => {
 +  write(KEYS.autoRead, String(autoRead))
 +  useSettings.setState({ autoRead })
++}
++
++export const setContentGuard = (contentGuard: ContentGuard) => {
++  write(KEYS.contentGuard, contentGuard === 'strict' ? 'strict' : 'standard')
++  useSettings.setState({ contentGuard })
 +}
 +
 +/** 毛玻璃设置整体落盘（开关 + 不透明度存同一个 key） */
