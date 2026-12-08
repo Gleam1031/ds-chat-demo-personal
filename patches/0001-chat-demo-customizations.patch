@@ -12,19 +12,20 @@ index 7fac276..e7caa05 100644
 +  background-color: transparent;
 +}
 diff --git a/src/app/App.tsx b/src/app/App.tsx
-index d204c0f..138f3db 100644
+index d204c0f..1e6b650 100644
 --- a/src/app/App.tsx
 +++ b/src/app/App.tsx
-@@ -24,6 +24,8 @@ import { stopReadAloud } from '../services/speech/readAloud.js'
+@@ -24,6 +24,9 @@ import { stopReadAloud } from '../services/speech/readAloud.js'
  import { CollapsedSider } from '../components/sider/CollapsedSider.js'
  import { closeMobileSider } from '../components/sider/mobileSiderState.js'
  import { MobileSider, Sider } from '../components/sider/Sider.js'
 +import { SessionSearch } from '../components/sider/SessionSearch.js'
 +import { WallpaperLayers } from '../components/wallpaper/WallpaperLayers.js'
++import { ConsolePanel } from '../components/console/ConsolePanel.js'
  import styles from './App.module.css'
  
  export const App = () => {
-@@ -75,6 +77,7 @@ export const App = () => {
+@@ -75,6 +78,7 @@ export const App = () => {
  
    return (
      <>
@@ -32,11 +33,12 @@ index d204c0f..138f3db 100644
        <div ref={frameRef} className={styles.frame}>
          {isMobile ? <MobileSider /> : siderCollapsed ? null : <Sider />}
          <main className={styles.main}>
-@@ -133,6 +136,7 @@ export const App = () => {
+@@ -133,6 +137,8 @@ export const App = () => {
          <SearchPanel />
        </div>
        <SettingsDialog />
 +      <SessionSearch />
++      <ConsolePanel />
        <Toast />
      </>
    )
@@ -377,6 +379,402 @@ index 7a66a71..a20e51e 100644
            <IconButton
              size="m"
              tone="primary"
+diff --git a/src/components/console/ConsolePanel.module.css b/src/components/console/ConsolePanel.module.css
+new file mode 100644
+index 0000000..fa3d939
+--- /dev/null
++++ b/src/components/console/ConsolePanel.module.css
+@@ -0,0 +1,173 @@
++/* 控制台面板：token 用量 / 上下文占比 / 会话金额 / 压缩上下文 */
++
++.dialog {
++  /* 内容可能较长（压缩后仍可能多行），限制高度并让内容区滚动 */
++  max-height: min(86vh, 680px);
++  overflow: hidden;
++}
++
++/* Modal 的 .main 默认不参与 flex 收缩，必须给它 min-height:0 才能让内部滚动生效 */
++.main {
++  display: flex;
++  flex-direction: column;
++  min-height: 0;
++  overflow: hidden;
++}
++
++.body {
++  flex: 1 1 auto;
++  min-height: 0;
++  overflow-y: auto;
++  overscroll-behavior: contain;
++  margin-right: -8px;
++  padding-right: 8px;
++  display: flex;
++  flex-direction: column;
++  gap: 2px;
++}
++
++.sectionTitle {
++  margin-top: 6px;
++  margin-bottom: 4px;
++  font-size: 12px;
++  line-height: 18px;
++  color: var(--dsw-alias-label-tertiary);
++  letter-spacing: 0.02em;
++}
++
++.row,
++.totalRow {
++  display: flex;
++  align-items: baseline;
++  justify-content: space-between;
++  gap: 12px;
++  padding: 2px 0;
++}
++
++.label {
++  color: var(--dsw-alias-label-secondary);
++  font-size: 13px;
++  line-height: 20px;
++}
++
++.value {
++  color: var(--dsw-alias-label-primary);
++  font-size: 13px;
++  line-height: 20px;
++  font-variant-numeric: tabular-nums;
++}
++
++.totalRow {
++  margin-top: 4px;
++  padding-top: 8px;
++  border-top: 1px solid color-mix(in srgb, var(--dsw-alias-label-primary) 12%, transparent);
++}
++
++.total {
++  color: var(--dsw-alias-label-primary);
++  font-size: 15px;
++  line-height: 20px;
++  font-weight: 600;
++  font-variant-numeric: tabular-nums;
++}
++
++.subtle {
++  font-size: 12px;
++  line-height: 18px;
++  color: var(--dsw-alias-label-tertiary);
++}
++
++.section {
++  margin-top: 10px;
++  padding-top: 10px;
++  border-top: 1px solid color-mix(in srgb, var(--dsw-alias-label-primary) 10%, transparent);
++}
++
++.bar {
++  height: 8px;
++  border-radius: 4px;
++  background: var(--dsw-alias-label-quaternary, rgba(0, 0, 0, 0.12));
++  overflow: hidden;
++}
++
++.barFill {
++  height: 100%;
++  border-radius: 4px;
++  background: var(--dsw-alias-brand-primary);
++  transition: width 0.2s ease;
++}
++
++.barFill[data-warn='1'] {
++  background: var(--dsw-alias-state-error-primary, #f25a5a);
++}
++
++.barMeta {
++  display: flex;
++  align-items: center;
++  justify-content: space-between;
++  gap: 8px;
++  margin-top: 6px;
++  font-size: 12px;
++  line-height: 18px;
++  color: var(--dsw-alias-label-tertiary);
++  font-variant-numeric: tabular-nums;
++}
++
++.percent {
++  color: var(--dsw-alias-label-secondary);
++}
++
++.cost {
++  font-size: 20px;
++  line-height: 26px;
++  font-weight: 600;
++  color: var(--dsw-alias-label-primary);
++  font-variant-numeric: tabular-nums;
++  margin-bottom: 2px;
++}
++
++.empty {
++  padding: 18px 0 8px;
++  text-align: center;
++}
++
++.emptyTitle {
++  font-size: 14px;
++  line-height: 22px;
++  color: var(--dsw-alias-label-secondary);
++  margin-bottom: 4px;
++}
++
++.compressedLine {
++  margin-top: 8px;
++  padding: 8px 10px;
++  border-radius: 10px;
++  background: color-mix(in srgb, var(--dsw-alias-brand-primary) 10%, transparent);
++  color: var(--dsw-alias-brand-text, var(--dsw-alias-brand-primary));
++  font-size: 12px;
++  line-height: 18px;
++}
++
++/* 压缩说明固定在滚动区外，始终跟按钮一起可见 */
++.compress {
++  flex-shrink: 0;
++  margin-top: 10px;
++  padding-top: 10px;
++  border-top: 1px solid color-mix(in srgb, var(--dsw-alias-label-primary) 10%, transparent);
++}
++
++.footer {
++  display: flex;
++  justify-content: flex-end;
++  gap: 8px;
++  margin-top: 16px;
++  flex-shrink: 0;
++}
++
++.footerHint {
++  margin-top: 8px;
++  font-size: 12px;
++  line-height: 18px;
++  color: var(--dsw-alias-label-tertiary);
++  text-align: right;
++}
+diff --git a/src/components/console/ConsolePanel.module.css.d.ts b/src/components/console/ConsolePanel.module.css.d.ts
+new file mode 100644
+index 0000000..e71f6b7
+--- /dev/null
++++ b/src/components/console/ConsolePanel.module.css.d.ts
+@@ -0,0 +1,25 @@
++declare const styles: {
++  readonly bar: string
++  readonly barFill: string
++  readonly barMeta: string
++  readonly body: string
++  readonly compressedLine: string
++  readonly cost: string
++  readonly dialog: string
++  readonly empty: string
++  readonly emptyTitle: string
++  readonly footer: string
++  readonly footerHint: string
++  readonly label: string
++  readonly percent: string
++  readonly priceNote: string
++  readonly row: string
++  readonly section: string
++  readonly sectionTitle: string
++  readonly subtle: string
++  readonly total: string
++  readonly totalRow: string
++  readonly value: string
++}
++
++export default styles
+diff --git a/src/components/console/ConsolePanel.tsx b/src/components/console/ConsolePanel.tsx
+new file mode 100644
+index 0000000..6465534
+--- /dev/null
++++ b/src/components/console/ConsolePanel.tsx
+@@ -0,0 +1,180 @@
++import { useEffect, useMemo, useState } from 'react'
++import { useTranslate } from '../../i18n/index.js'
++import { clearCompression, compressContext, useChatStore } from '../../services/chat/store.js'
++import { getContextRounds } from '../../services/chat/reply.js'
++import { getVisibleMessages } from '../../services/chat/branches.js'
++import {
++  CONTEXT_WINDOW,
++  collectUsage,
++  contextRatio,
++  formatMoney,
++  formatTokens,
++  latestContextTokens,
++} from '../../services/console/usage.js'
++import { Button } from '../base/Button.js'
++import { Modal } from '../base/Modal.js'
++import { showToast } from '../base/toastState.js'
++import styles from './ConsolePanel.module.css'
++
++/** 壳层「控制台」按钮通过这个事件打开面板 */
++export const CONSOLE_OPEN_EVENT = 'dsh:console:open'
++
++/** 压缩时保留的最近轮次，用于界面提示（与 store 里的 COMPRESS_KEEP_ROUNDS 保持一致） */
++const KEEP_ROUNDS = 2
++
++const Row = ({ label, value }: { label: string; value: string }) => (
++  <div className={styles.row}>
++    <span className={styles.label}>{label}</span>
++    <span className={styles.value}>{value}</span>
++  </div>
++)
++
++/** 控制台：token 用量、上下文已用率、本会话金额，以及「压缩上下文」 */
++export const ConsolePanel = () => {
++  const t = useTranslate()
++  const [open, setOpen] = useState(false)
++  const activeId = useChatStore((state) => state.activeId)
++  const session = useChatStore((state) => (state.activeId ? state.sessionCache[state.activeId] : undefined))
++  const compressing = useChatStore((state) =>
++    state.activeId ? Boolean(state.compressing[state.activeId]) : false
++  )
++
++  useEffect(() => {
++    const onOpen = () => setOpen(true)
++    window.addEventListener(CONSOLE_OPEN_EVENT, onOpen)
++    return () => window.removeEventListener(CONSOLE_OPEN_EVENT, onOpen)
++  }, [])
++
++  const stats = useMemo(() => {
++    if (!session) {
++      return { ...collectUsage([]), contextTokens: 0 }
++    }
++    // 总用量/金额按整会话统计（废弃分支的请求也真实计费）；
++    // 上下文占比只看当前分支最后一条回复的输入 tokens。
++    const totals = collectUsage(session.messages)
++    const visibleTokens = latestContextTokens(getVisibleMessages(session))
++    return { ...totals, contextTokens: visibleTokens || totals.contextTokens }
++  }, [session])
++
++  if (!open) {
++    return null
++  }
++
++  const ratio = contextRatio(stats.contextTokens)
++  const percent = Math.round(ratio * 100)
++  const compressed = session?.compressed
++  const hasUsage = stats.replies > 0
++  // 可压缩性看「当前分支有多少轮对话」，与是否带用量数据无关
++  const rounds = session ? getContextRounds(getVisibleMessages(session)).length : 0
++  const canCompress = Boolean(activeId) && rounds > KEEP_ROUNDS && !compressing
++
++  const onCompress = async () => {
++    if (!activeId) {
++      return
++    }
++    const ok = await compressContext(activeId)
++    if (ok) {
++      showToast(t('consoleCompressDone'))
++    }
++  }
++
++  return (
++    <Modal
++      title={t('consoleTitle')}
++      closable
++      className={styles.dialog}
++      mainClassName={styles.main}
++      onClose={() => setOpen(false)}
++    >
++      <div className={styles.body}>
++        {hasUsage ? (
++          <>
++            <div className={styles.sectionTitle}>{t('consoleTokensSection')}</div>
++            <Row label={t('consoleTokensInput')} value={formatTokens(stats.input)} />
++            <Row label={t('consoleTokensInputHit')} value={formatTokens(stats.cacheRead)} />
++            <Row label={t('consoleTokensCacheWrite')} value={formatTokens(stats.cacheWrite)} />
++            <Row label={t('consoleTokensOutput')} value={formatTokens(stats.output)} />
++            <div className={styles.totalRow}>
++              <span className={styles.label}>{t('consoleTokensTotal')}</span>
++              <span className={styles.total}>{formatTokens(stats.total)}</span>
++            </div>
++            <div className={styles.subtle}>{t('consoleReplies', { count: stats.replies })}</div>
++
++            <div className={styles.section}>
++              <div className={styles.sectionTitle}>{t('consoleContextSection')}</div>
++              <div className={styles.bar}>
++                <div
++                  className={styles.barFill}
++                  data-warn={percent >= 80 ? '1' : '0'}
++                  style={{ width: `${Math.max(percent, ratio > 0 ? 2 : 0)}%` }}
++                />
++              </div>
++              <div className={styles.barMeta}>
++                <span>{t('consoleContextUsed', {
++                  used: stats.contextTokens.toLocaleString('en-US'),
++                  limit: (CONTEXT_WINDOW / 1024).toFixed(0) + 'K',
++                })}</span>
++                <span className={styles.percent}>{percent}%</span>
++              </div>
++            </div>
++
++            <div className={styles.section}>
++              <div className={styles.sectionTitle}>{t('consoleCostSection')}</div>
++              <div className={styles.cost}>{formatMoney(stats.cost)}</div>
++              <div className={styles.subtle}>{t('consoleCostHint')}</div>
++            </div>
++          </>
++        ) : (
++          <div className={styles.empty}>
++            <div className={styles.emptyTitle}>{t('consoleEmpty')}</div>
++            <div className={styles.subtle}>{t('consoleEmptyHint')}</div>
++          </div>
++        )}
++      </div>
++
++      <div className={styles.compress}>
++        <div className={styles.sectionTitle}>{t('consoleCompressSection')}</div>
++        <div className={styles.subtle}>{t('consoleCompressHint', { keep: KEEP_ROUNDS })}</div>
++        {compressed ? (
++          <div className={styles.compressedLine}>
++            {t('consoleCompressed', {
++              rounds: compressed.rounds,
++              tokens: formatTokens(compressed.tokens),
++            })}
++          </div>
++        ) : null}
++      </div>
++
++      <div className={styles.footer}>
++        {compressed ? (
++          <Button
++            variant="outlined"
++            size="m"
++            onClick={() => {
++              if (activeId) {
++                clearCompression(activeId)
++                showToast(t('consoleUndoCompression'))
++              }
++            }}
++          >
++            {t('consoleUndoCompression')}
++          </Button>
++        ) : null}
++        <Button
++          variant="primary"
++          size="m"
++          disabled={!canCompress}
++          onClick={() => void onCompress()}
++        >
++          {compressing ? t('consoleCompressing') : t('consoleCompress')}
++        </Button>
++      </div>
++      {activeId && rounds <= KEEP_ROUNDS ? (
++        <div className={styles.footerHint}>
++          {t('consoleCompressNeedRounds', { rounds: KEEP_ROUNDS + 1 })}
++        </div>
++      ) : null}
++
++    </Modal>
++  )
++}
 diff --git a/src/components/messages/AssistantMessage.tsx b/src/components/messages/AssistantMessage.tsx
 index cfeb9e0..a165feb 100644
 --- a/src/components/messages/AssistantMessage.tsx
@@ -2203,7 +2601,7 @@ index 0000000..8aab88b
 +  )
 +}
 diff --git a/src/i18n/en.ts b/src/i18n/en.ts
-index 2d49027..c8a1091 100644
+index 2d49027..cdf6d1d 100644
 --- a/src/i18n/en.ts
 +++ b/src/i18n/en.ts
 @@ -6,6 +6,16 @@ export const en = {
@@ -2282,8 +2680,37 @@ index 2d49027..c8a1091 100644
    chatInputStopButtonTooltip: 'Stop',
    uploadMaxMBSize: 'File exceeds the size limit ({size} MB). Please adjust and try again.',
    uploadMaxFiles: 'You can upload up to {count} files',
+@@ -178,4 +233,28 @@ export const en = {
+   latestReminderLanguage: 'English',
+   settingsLocaleZhCN: 'Simplified Chinese',
+   settingsLocaleEnUS: 'English',
++  consoleTitle: 'Console',
++  consoleTokensSection: 'Total token usage',
++  consoleTokensInput: 'Input (cache miss)',
++  consoleTokensInputHit: 'Input (cache hit)',
++  consoleTokensCacheWrite: 'Cache write',
++  consoleTokensOutput: 'Output',
++  consoleTokensTotal: 'Total',
++  consoleContextSection: 'Context used',
++  consoleContextUsed: '{used} / {limit} tokens used',
++  consoleCostSection: 'Session cost',
++  consoleCostHint: 'Estimated at official rates (per 1M tokens): miss ¥2 · cache hit ¥0.5 · output ¥8',
++  consoleReplies: '{count} replies',
++  consoleEmpty: 'No usage data yet',
++  consoleEmptyHint: 'Send a message and this panel will show token usage, context share and cost.',
++  consoleCompressSection: 'Context compression',
++  consoleCompress: 'Compress context',
++  consoleCompressing: 'Compressing…',
++  consoleCompressed: '{rounds} rounds compressed · ~{tokens} tokens',
++  consoleCompressHint: 'Summarize earlier rounds, then send only the summary plus the latest {keep} rounds.',
++  consoleCompressNeedRounds: 'Need at least {rounds} rounds to compress',
++  consoleUndoCompression: 'Undo compression',
++  consoleCompressDone: 'Context compressed',
++  consoleCompressEmpty: 'The model returned no summary. Please try again.',
++  consoleCompressFailed: 'Compression failed. Please try again later.',
+ } satisfies Record<keyof typeof zh, string>
 diff --git a/src/i18n/zh.ts b/src/i18n/zh.ts
-index d99f058..7469cc4 100644
+index d99f058..9cabf6b 100644
 --- a/src/i18n/zh.ts
 +++ b/src/i18n/zh.ts
 @@ -4,6 +4,15 @@ export const zh = {
@@ -2359,6 +2786,35 @@ index d99f058..7469cc4 100644
    chatInputStopButtonTooltip: '停止生成',
    uploadMaxMBSize: '单个文件大小超过限制（{size}MB），请调整后重试',
    uploadMaxFiles: '上传文件最多支持 {count} 个',
+@@ -169,4 +221,28 @@ export const zh = {
+   latestReminderLanguage: '中文',
+   settingsLocaleZhCN: '简体中文',
+   settingsLocaleEnUS: 'English',
++  consoleTitle: '控制台',
++  consoleTokensSection: 'Token 总用量',
++  consoleTokensInput: '输入（缓存未命中）',
++  consoleTokensInputHit: '输入（缓存命中）',
++  consoleTokensCacheWrite: '缓存写入',
++  consoleTokensOutput: '输出',
++  consoleTokensTotal: '合计',
++  consoleContextSection: '上下文已用',
++  consoleContextUsed: '已用 {used} / {limit} tokens',
++  consoleCostSection: '本会话金额',
++  consoleCostHint: '按官方价目估算（每百万 tokens）：未命中输入 ¥2 · 缓存命中 ¥0.5 · 输出 ¥8',
++  consoleReplies: '{count} 轮回复',
++  consoleEmpty: '还没有用量数据',
++  consoleEmptyHint: '发送一条消息后，这里会显示 token 用量、上下文占比与金额。',
++  consoleCompressSection: '上下文压缩',
++  consoleCompress: '压缩上下文',
++  consoleCompressing: '压缩中…',
++  consoleCompressed: '已压缩 {rounds} 轮 · 约 {tokens} tokens',
++  consoleCompressHint: '把较早的轮次总结成摘要，之后只发送摘要 + 最近 {keep} 轮原文，降低上下文占用。',
++  consoleCompressNeedRounds: '至少 {rounds} 轮对话才能压缩',
++  consoleUndoCompression: '撤销压缩',
++  consoleCompressDone: '上下文已压缩',
++  consoleCompressEmpty: '模型没有返回摘要，请重试',
++  consoleCompressFailed: '压缩失败，请稍后重试',
+ } as const
 diff --git a/src/main.tsx b/src/main.tsx
 index 27cd0d3..a8a408e 100644
 --- a/src/main.tsx
@@ -2469,10 +2925,10 @@ index 0000000..02819d7
 +  return { pinned, others: sessions.filter((session) => !pinnedSet.has(session.id)) }
 +}
 diff --git a/src/services/chat/reply.ts b/src/services/chat/reply.ts
-index 85322eb..09327ec 100644
+index 85322eb..0f0d557 100644
 --- a/src/services/chat/reply.ts
 +++ b/src/services/chat/reply.ts
-@@ -6,6 +6,8 @@ import type {
+@@ -6,15 +6,28 @@ import type {
    OutputBlockStart,
    TextBlockParam,
  } from '../api/types.js'
@@ -2481,7 +2937,27 @@ index 85322eb..09327ec 100644
  import type {
    AssistantMessage,
    FileAttachment,
-@@ -138,7 +140,8 @@ export const applyEvent = (
+   Message,
+   ReplyBlock,
+   ReplyStatus,
++  SessionCompression,
+   UserMessage,
+ } from './types.js'
+ 
++/** 把压缩摘要拼到一条 user 消息前面（保持 user/assistant 交替，不新增消息） */
++const withPrefix = (param: MessageParam, prefix: string): MessageParam => {
++  if (param.role !== 'user') {
++    return param
++  }
++  return typeof param.content === 'string'
++    ? { role: 'user', content: `${prefix}\n\n${param.content}` }
++    : { role: 'user', content: [{ type: 'text', text: prefix }, ...param.content] }
++}
++
+ /**
+  * 文件按 Files API 的 file_id（附件的 serverId）引用：图片用 image 块，其余用 document 块。
+  * 发送前 streamReply 会先补齐 serverId；仍为 null 的是本地没有原件的附件，不进入请求。
+@@ -138,7 +151,8 @@ export const applyEvent = (
  
  /**
   * 回复结束：未结束的思考块以当前时间收尾。
@@ -2491,7 +2967,7 @@ index 85322eb..09327ec 100644
   */
  export const settleReply = (
    reply: AssistantMessage,
-@@ -150,7 +153,11 @@ export const settleReply = (
+@@ -150,7 +164,11 @@ export const settleReply = (
    status,
    error,
    blocks: reply.blocks.flatMap((block): ReplyBlock[] => {
@@ -2504,7 +2980,7 @@ index 85322eb..09327ec 100644
        return []
      }
      return block.type === 'thinking' && block.startedAt !== undefined && block.endedAt === undefined
-@@ -296,6 +303,43 @@ export const getContextRounds = (history: Message[]): [UserMessage, AssistantMes
+@@ -296,6 +314,43 @@ export const getContextRounds = (history: Message[]): [UserMessage, AssistantMes
    return rounds
  }
  
@@ -2548,7 +3024,65 @@ index 85322eb..09327ec 100644
  /**
   * 把会话转成请求的 messages：只保留「提问 + 有回答的回复」成对的轮次，最后接上本轮提问。
   * 失败或没有回答的轮次不进上下文。续写时末尾再带上本轮 assistant。
-@@ -339,7 +383,12 @@ export const toRequestMessages = (
+@@ -305,7 +360,8 @@ export const toRequestMessages = (
+   question: UserMessage,
+   prefix?: AssistantMessage,
+   thinking = prefix?.thinking ?? false,
+-  latestReminder?: string
++  latestReminder?: string,
++  compressed?: SessionCompression
+ ): MessageParam[] => {
+   const messages: MessageParam[] = []
+   let previousReminder: string | undefined
+@@ -316,16 +372,43 @@ export const toRequestMessages = (
+       previousReminder = reminder
+     }
+   }
+-  for (const [user, reply] of getContextRounds(history)) {
++  const rounds = getContextRounds(history)
++  // 压缩上下文：被摘要覆盖的轮次不再原文发送，改为在第一条保留的提问前注入摘要，
++  // 这样仍保持 user/assistant 交替，且不额外插入一条消息。
++  let start = 0
++  let summaryPrefix: string | null = null
++  if (compressed) {
++    const covered = rounds.findIndex(([, reply]) => reply.id === compressed.upToId)
++    if (covered >= 0) {
++      start = covered + 1
++      summaryPrefix = `[历史对话摘要（更早的 ${covered + 1} 轮已压缩）]\n${compressed.summary}`
++    }
++  }
++  let summaryInjected = false
++  for (const [user, reply] of rounds.slice(start)) {
+     // 历史提问没有文字、附件也都没有 serverId 时，提问为空，连同回答一起省略。
+     if (!user.content && toFileBlocks(user.files).length === 0) {
+       continue
+     }
+     appendReminder(reply.latestReminder)
+-    messages.push(toUserParam(user), toAssistantParam(reply))
++    const param = toUserParam(user)
++    if (summaryPrefix && !summaryInjected) {
++      summaryInjected = true
++      messages.push(withPrefix(param, summaryPrefix))
++    } else {
++      messages.push(param)
++    }
++    messages.push(toAssistantParam(reply))
++  }
++  if (summaryPrefix && !summaryInjected) {
++    // 没有保留任何历史轮次（例如全部被压缩），摘要挂到本轮提问上
++    const param = toUserParam(question)
++    appendReminder(latestReminder)
++    messages.push(withPrefix(param, summaryPrefix))
++  } else {
++    appendReminder(latestReminder)
++    messages.push(toUserParam(question))
+   }
+-  appendReminder(latestReminder)
+-  messages.push(toUserParam(question))
+   if (prefix?.prefix) {
+     const assistant = toAssistantParam(prefix, true, thinking)
+     // 没有非空白正文或有效思考时直接重发原问题，避免服务端拒绝空 Prefill。
+@@ -339,7 +422,12 @@ export const toRequestMessages = (
        messages.push(assistant)
      }
    }
@@ -2701,7 +3235,7 @@ index 0000000..23a6b8f
 +  return hits.sort((a, b) => b.session.updatedAt - a.session.updatedAt).slice(0, limit)
 +}
 diff --git a/src/services/chat/store.ts b/src/services/chat/store.ts
-index 32e74a5..6e4fcf0 100644
+index 32e74a5..e7c1a6a 100644
 --- a/src/services/chat/store.ts
 +++ b/src/services/chat/store.ts
 @@ -4,7 +4,9 @@ import { ApiError, streamMessage } from '../api/client.js'
@@ -2723,8 +3257,33 @@ index 32e74a5..6e4fcf0 100644
    settleReply,
    toRequestMessages,
  } from './reply.js'
-@@ -38,8 +41,13 @@ const MODEL: ChatModel = 'deepseek-flash'
+@@ -28,6 +31,7 @@ import {
+   type FileAttachment,
+   type Message,
+   type Session,
++  type SessionCompression,
+   type SessionSummary,
+   type UserMessage,
+ } from './types.js'
+@@ -36,10 +40,30 @@ import {
+ const MODEL: ChatModel = 'deepseek-flash'
+ /** 所有生成请求统一携带的助手身份说明 */
  const SYSTEM_PROMPT = '该助手为DeepSeek，由深度求索公司创造。'
++/** 压缩上下文时保留最近多少轮原文（更早的轮次被摘要替换） */
++const COMPRESS_KEEP_ROUNDS = 2
++/** 压缩用的系统提示：只做摘要，不续写、不评价 */
++const COMPRESS_SYSTEM_PROMPT =
++  '你是一个对话摘要器。你的任务是把用户给出的对话压缩成要点摘要，供后续继续对话时作为背景。只输出摘要正文，不要寒暄、不要评价、不要编造。'
++/** 摘要的具体要求 */
++const COMPRESS_INSTRUCTION = [
++  '请把下面这段对话压缩成一段中文摘要，要求：',
++  '1. 保留用户的身份设定、偏好、关键事实与已确认的结论；',
++  '2. 保留未完成的事项和用户提出的约束；',
++  '3. 略去寒暄、重复内容和已被推翻的中间过程；',
++  '4. 用「- 」开头的条目列出，总长度控制在 400 字以内。',
++  '',
++  '对话原文：',
++].join('\n')
  /** 保留最近打开的详情；当前会话、生成中及尚未成功保存的会话不淘汰。 */
  const SESSION_CACHE_LIMIT = 5
 -/** 安全审核固定开启，所有请求都走扩展模式 */
@@ -2739,9 +3298,30 @@ index 32e74a5..6e4fcf0 100644
  /** 服务端判定 file_id 失效后，重新补传并重发的最多次数（不含首次请求） */
  const FILE_RETRY_LIMIT = 2
  /** 退避基数，第 n 次重试等待 2^n 倍；连续失败达到上限就放弃，把原始报错展示出来 */
-@@ -996,14 +1004,21 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
+@@ -73,6 +97,8 @@ type ChatState = {
+   activeId: string | null
+   /** 正在生成回复的会话 */
+   streaming: Record<string, AbortController>
++  /** 正在压缩上下文的会话（控制台里的「压缩上下文」） */
++  compressing: Record<string, boolean>
+ }
+ 
+ export const useChatStore = create<ChatState>(() => ({
+@@ -85,6 +111,7 @@ export const useChatStore = create<ChatState>(() => ({
+   sessionSaveErrors: {},
+   activeId: null,
+   streaming: {},
++  compressing: {},
+ }))
+ 
+ const { getState: get, setState: set } = useChatStore
+@@ -994,16 +1021,24 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
+           prepared.question,
+           prepared.prefix,
            initial.thinking ?? false,
-           latestReminder
+-          latestReminder
++          latestReminder,
++          getSession(sessionId)?.compressed
          )
 +        const settings = useSettings.getState()
 +        // 个性化：自定义系统提示词留空时沿用内置默认；思考强度映射到 budget_tokens
@@ -2765,7 +3345,7 @@ index 32e74a5..6e4fcf0 100644
              tools: serverTools(initial.search ?? false),
              ...(titleRequests.has(controller) ? { title: { enabled: true } } : {}),
            },
-@@ -1090,5 +1105,12 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
+@@ -1090,5 +1125,100 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
        ),
      }))
      persist(sessionId)
@@ -2778,6 +3358,272 @@ index 32e74a5..6e4fcf0 100644
 +    }
    }
  }
++
++/** 粗略估算 token：中文按 1 字≈1 token、英文按 4 字符≈1 token 折中取值 */
++const estimateTokens = (text: string): number => Math.ceil(text.length * 0.6)
++
++/**
++ * 压缩上下文：把较早的轮次交给模型总结成一段摘要，之后请求只发送摘要 + 最近几轮原文。
++ * 返回 false 表示条件不满足（会话不存在/正在生成/轮次不足/没有 Key/模型没返回内容）。
++ */
++export const compressContext = async (sessionId: string): Promise<boolean> => {
++  const session = getSession(sessionId)
++  if (!session || get().importingHistory || get().compressing[sessionId] || getStreamController(sessionId)) {
++    return false
++  }
++  const rounds = getContextRounds(getVisibleMessages(session))
++  if (rounds.length <= COMPRESS_KEEP_ROUNDS) {
++    return false
++  }
++  const covered = rounds.slice(0, rounds.length - COMPRESS_KEEP_ROUNDS)
++  const transcript = covered
++    .map(([user, reply]) => `用户：${user.content}\n助手：${getReplyText(reply)}`)
++    .join('\n\n')
++  if (!transcript.trim()) {
++    return false
++  }
++  const settings = useSettings.getState()
++  if (!settings.apiKey) {
++    return false
++  }
++
++  set((state) => ({ compressing: { ...state.compressing, [sessionId]: true } }))
++  try {
++    const controller = new AbortController()
++    let summary = ''
++    const events = streamMessage(
++      settings.apiKey,
++      {
++        model: MODEL,
++        system: COMPRESS_SYSTEM_PROMPT,
++        messages: [{ role: 'user', content: `${COMPRESS_INSTRUCTION}\n${transcript}` }],
++        thinking: { type: 'disabled' },
++        tools: [],
++        safety_check: safetyCheckOf(settings.contentGuard),
++      },
++      controller.signal
++    )
++    for await (const event of events) {
++      if (event.type === 'content_block_delta' && event.delta.type === 'text_delta') {
++        summary += event.delta.text
++      }
++    }
++    const text = summary.trim()
++    if (!text) {
++      showToast({ key: 'consoleCompressEmpty' })
++      return false
++    }
++    const compression: SessionCompression = {
++      summary: text,
++      upToId: covered[covered.length - 1][1].id,
++      rounds: covered.length,
++      tokens: estimateTokens(transcript),
++      createdAt: Date.now(),
++    }
++    updateSession(sessionId, (current) => ({ ...current, compressed: compression }))
++    persist(sessionId)
++    return true
++  } catch {
++    showToast({ key: 'consoleCompressFailed' })
++    return false
++  } finally {
++    set((state) => ({
++      compressing: Object.fromEntries(
++        Object.entries(state.compressing).filter(([id]) => id !== sessionId)
++      ),
++    }))
++  }
++}
++
++/** 取消已有的压缩（控制台里「撤销压缩」用） */
++export const clearCompression = (sessionId: string) => {
++  updateSession(sessionId, (current) => {
++    if (!current.compressed) {
++      return current
++    }
++    const { compressed: _removed, ...rest } = current
++    return rest
++  })
++  persist(sessionId)
++}
+\ No newline at end of file
+diff --git a/src/services/chat/types.ts b/src/services/chat/types.ts
+index e0df097..b57f132 100644
+--- a/src/services/chat/types.ts
++++ b/src/services/chat/types.ts
+@@ -105,6 +105,22 @@ export type AssistantMessage = MessageBranch & {
+ 
+ export type Message = UserMessage | AssistantMessage
+ 
++/**
++ * 上下文压缩：把较早的轮次替换成一段摘要，减少每次请求携带的上下文体积。
++ * 摘要覆盖到 upToId（含）为止的轮次；之后的轮次仍按原文发送。
++ */
++export type SessionCompression = {
++  /** 摘要正文（纯文本） */
++  summary: string
++  /** 被摘要覆盖的最后一条助手消息 id */
++  upToId: string
++  /** 压缩时的轮次数，仅用于展示 */
++  rounds: number
++  /** 压缩前这段轮次估算的 token 数，仅用于展示 */
++  tokens: number
++  createdAt: number
++}
++
+ export type Session = {
+   id: string
+   title: string
+@@ -114,6 +130,8 @@ export type Session = {
+   messages: Message[]
+   /** undefined 表示线性消息列表；null 表示空会话。 */
+   rootMessageId?: string | null
++  /** 上下文压缩结果；未压缩时为空 */
++  compressed?: SessionCompression
+ }
+ 
+ /** 会话列表元数据；消息只在打开会话时加载。 */
+diff --git a/src/services/console/usage.ts b/src/services/console/usage.ts
+new file mode 100644
+index 0000000..8876373
+--- /dev/null
++++ b/src/services/console/usage.ts
+@@ -0,0 +1,135 @@
++import type { MessageUsage } from '../api/types.js'
++import type { Message } from '../chat/types.js'
++
++/**
++ * 上下文窗口（tokens）。deepseek-flash 按 128K 计，用于「上下文已用率」的分母。
++ * 若官方调整规格，改这一个常量即可。
++ */
++export const CONTEXT_WINDOW = 131072
++
++/**
++ * 用量价格（人民币 / 百万 tokens），用于「本会话金额」估算。
++ * 取 DeepSeek 官方 deepseek-chat 档位的公开价目：
++ * - 输入（缓存未命中）：¥2
++ * - 输入（缓存命中）：¥0.5
++ * - 输出：¥8
++ * 缓存写入按未命中价计（保守）。官方调价时改这里即可，界面会立即跟着变。
++ */
++export const PRICING = {
++  inputMiss: 2,
++  inputHit: 0.5,
++  cacheWrite: 2,
++  output: 8,
++} as const
++
++export type UsageTotals = {
++  /** 缓存未命中的输入 tokens */
++  input: number
++  /** 缓存命中的输入 tokens */
++  cacheRead: number
++  /** 写入缓存的输入 tokens */
++  cacheWrite: number
++  /** 输出 tokens */
++  output: number
++  /** 以上四项之和 */
++  total: number
++  /** 估算金额（人民币元） */
++  cost: number
++  /** 参与统计的助手消息条数 */
++  replies: number
++}
++
++const EMPTY: UsageTotals = {
++  input: 0,
++  cacheRead: 0,
++  cacheWrite: 0,
++  output: 0,
++  total: 0,
++  cost: 0,
++  replies: 0,
++}
++
++/** 单条回复按价目表折算成金额（元） */
++const costOf = (usage: MessageUsage): number =>
++  (usage.input_tokens * PRICING.inputMiss +
++    usage.cache_creation_input_tokens * PRICING.cacheWrite +
++    usage.cache_read_input_tokens * PRICING.inputHit +
++    usage.output_tokens * PRICING.output) /
++  1_000_000
++
++/** 一次请求实际送进模型的输入 tokens（命中 + 未命中 + 写入缓存） */
++export const inputTokensOf = (usage: MessageUsage): number =>
++  usage.input_tokens + usage.cache_creation_input_tokens + usage.cache_read_input_tokens
++
++/**
++ * 汇总当前分支上全部助手回复的用量。
++ * 每条助手消息的 usage 都是「该轮请求」的用量，累加即本会话的累计消耗；
++ * contextTokens 取最后一条回复的输入 tokens，代表当前上下文实际占用。
++ */
++export const collectUsage = (messages: Message[]): UsageTotals & { contextTokens: number; latestUsage: MessageUsage | null } => {
++  const totals: UsageTotals = { ...EMPTY }
++  let contextTokens = 0
++  let latestUsage: MessageUsage | null = null
++  for (const message of messages) {
++    if (message.role !== 'assistant') {
++      continue
++    }
++    const usage = message.usage
++    if (!usage) {
++      continue
++    }
++    totals.input += usage.input_tokens
++    totals.cacheRead += usage.cache_read_input_tokens
++    totals.cacheWrite += usage.cache_creation_input_tokens
++    totals.output += usage.output_tokens
++    totals.cost += costOf(usage)
++    totals.replies += 1
++    contextTokens = inputTokensOf(usage)
++    latestUsage = usage
++  }
++  totals.total = totals.input + totals.cacheRead + totals.cacheWrite + totals.output
++  return { ...totals, contextTokens, latestUsage }
++}
++
++/**
++ * 当前上下文占用：取「当前分支」最后一条回复的输入 tokens。
++ * 分支切换后可能没有用量，回退到 0。
++ */
++export const latestContextTokens = (messages: Message[]): number => {
++  for (let i = messages.length - 1; i >= 0; i -= 1) {
++    const message = messages[i]
++    if (message.role === 'assistant' && message.usage) {
++      return inputTokensOf(message.usage)
++    }
++  }
++  return 0
++}
++
++/** 上下文已用比例（0–1）；没有用量数据时返回 0 */
++export const contextRatio = (contextTokens: number): number =>
++  Math.min(1, Math.max(0, contextTokens / CONTEXT_WINDOW))
++
++/** 千分位 + 千/K/M 缩写，便于在小屏上阅读 */
++export const formatTokens = (value: number): string => {
++  if (value >= 1_000_000) {
++    return `${(value / 1_000_000).toFixed(value >= 10_000_000 ? 0 : 1)}M`
++  }
++  if (value >= 10_000) {
++    return `${(value / 1_000).toFixed(value >= 100_000 ? 0 : 1)}K`
++  }
++  return Math.round(value).toLocaleString('en-US')
++}
++
++/** 金额显示：小额保留 4 位，大额保留 2 位 */
++export const formatMoney = (value: number): string => {
++  if (value === 0) {
++    return '¥0.0000'
++  }
++  if (value < 0.01) {
++    return `¥${value.toFixed(4)}`
++  }
++  if (value < 1) {
++    return `¥${value.toFixed(3)}`
++  }
++  return `¥${value.toFixed(2)}`
++}
 diff --git a/src/services/settings.ts b/src/services/settings.ts
 index 078543b..9ed0a66 100644
 --- a/src/services/settings.ts
