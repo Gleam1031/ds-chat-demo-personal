@@ -818,6 +818,33 @@ index cfeb9e0..a165feb 100644
        {answer ? (
          <Markdown
            className="ds-assistant-message-main-content"
+diff --git a/src/components/messages/MessageList.tsx b/src/components/messages/MessageList.tsx
+index 6b8c0e9..01c4260 100644
+--- a/src/components/messages/MessageList.tsx
++++ b/src/components/messages/MessageList.tsx
+@@ -114,6 +114,22 @@ export const MessageList = ({
+     [session.id, streaming]
+   )
+ 
++  // 双击顶栏标题回到会话开头（MobileHeader 派发事件）
++  useEffect(() => {
++    const onScrollToStart = () => {
++      const el = scrollRef.current
++      if (!el) {
++        return
++      }
++      // 回到开头后不要再自动吸底，否则内容变化会立刻把视线拉回末尾
++      stickyRef.current = false
++      el.scrollTop = 0
++      scrollTopRef.current = 0
++    }
++    window.addEventListener('dsh:scroll-to-start', onScrollToStart)
++    return () => window.removeEventListener('dsh:scroll-to-start', onScrollToStart)
++  }, [])
++
+   // 跨移动端断点时切换滚动层，并保持输入框及当前阅读位置。
+   useLayoutEffect(() => {
+     const el = scrollRef.current
 diff --git a/src/components/messages/UserMessage.module.css b/src/components/messages/UserMessage.module.css
 index bad5dcc..4aa199c 100644
 --- a/src/components/messages/UserMessage.module.css
@@ -867,6 +894,54 @@ index bad5dcc..4aa199c 100644
  .textarea {
    display: block;
    width: 100%;
+diff --git a/src/components/session/MobileHeader.tsx b/src/components/session/MobileHeader.tsx
+index 755b908..cf6c5cc 100644
+--- a/src/components/session/MobileHeader.tsx
++++ b/src/components/session/MobileHeader.tsx
+@@ -1,3 +1,4 @@
++import { useRef } from 'react'
+ import { IconMenuOutline20, IconNewChatOutline20 } from '../base/icons.js'
+ import { useTranslate } from '../../i18n/index.js'
+ import { newChat } from '../../services/chat/store.js'
+@@ -5,9 +6,23 @@ import { IconButton } from '../base/IconButton.js'
+ import { openMobileSider } from '../sider/mobileSiderState.js'
+ import styles from './MobileHeader.module.css'
+ 
++/** 双击标题回到会话开头的判定窗口（毫秒） */
++const DOUBLE_TAP_MS = 320
++
+ /** 移动端顶栏：左侧菜单打开侧边栏；会话页再显示标题与开启新对话 */
+ export const MobileHeader = ({ title }: { title?: string }) => {
+   const t = useTranslate()
++  const lastTap = useRef(0)
++  // 双击/双触标题 → 通知消息列表滚回会话开头（见 MessageList 的 dsh:scroll-to-start）
++  const onTitleTap = () => {
++    const now = Date.now()
++    if (now - lastTap.current < DOUBLE_TAP_MS) {
++      lastTap.current = 0
++      window.dispatchEvent(new CustomEvent('dsh:scroll-to-start'))
++      return
++    }
++    lastTap.current = now
++  }
+   return (
+     <div className={styles.header}>
+       <IconButton
+@@ -19,7 +34,13 @@ export const MobileHeader = ({ title }: { title?: string }) => {
+       />
+       {title === undefined ? null : (
+         <>
+-          <div className={styles.title}>{title}</div>
++          <div
++            className={styles.title}
++            onClick={onTitleTap}
++            onDoubleClick={() => window.dispatchEvent(new CustomEvent('dsh:scroll-to-start'))}
++          >
++            {title}
++          </div>
+           <IconButton
+             size="xl"
+             tone="primary"
 diff --git a/src/components/session/SessionView.module.css b/src/components/session/SessionView.module.css
 index dcdb5d8..535cd3b 100644
 --- a/src/components/session/SessionView.module.css
@@ -1553,7 +1628,7 @@ index 860646a..027e11f 100644
  
 +
 diff --git a/src/components/settings/SettingsDialog.tsx b/src/components/settings/SettingsDialog.tsx
-index a74b591..6b65fa9 100644
+index a74b591..72a5b08 100644
 --- a/src/components/settings/SettingsDialog.tsx
 +++ b/src/components/settings/SettingsDialog.tsx
 @@ -1,6 +1,7 @@
@@ -1646,7 +1721,7 @@ index a74b591..6b65fa9 100644
        </Modal>
        {historyImport.file ? <ImportConfirm historyImport={historyImport} /> : null}
        {historyDelete.opened ? <DeleteAllConfirm historyDelete={historyDelete} /> : null}
-@@ -269,6 +298,90 @@ const LocationSetting = () => {
+@@ -269,6 +298,94 @@ const LocationSetting = () => {
    )
  }
  
@@ -1672,22 +1747,26 @@ index a74b591..6b65fa9 100644
 +)
 +
 +/** UI 美化入口：总开关直接放在这一行（= 原壁纸总开关），点文字或箭头进子页面 */
-+/** 内容审核档位：标准（默认检查 + 保留已输出内容）/ 严格（最高强度 + 按协议隐藏） */
++/**
++ * 思政模式：开关 **打开** = 平台默认强度检查（低）+ 被拒时保留已输出内容，方便讨论政治/思政作业；
++ * 关闭 = 最高强度审核 + 按协议隐藏已输出内容。
++ * 注意：开关语义与旧的「内容审核」相反（旧版打开 = 严格）。
++ */
 +const ContentGuardSetting = () => {
 +  const t = useTranslate()
-+  const strict = useSettings((state) => state.contentGuard) === 'strict'
++  const politicalMode = useSettings((state) => state.contentGuard) === 'standard'
 +  return (
 +    <SettingCell
 +      label={t('settingsContentGuard')}
 +      description={t(
-+        strict ? 'settingsContentGuardStrictHint' : 'settingsContentGuardStandardHint'
++        politicalMode ? 'settingsContentGuardStandardHint' : 'settingsContentGuardStrictHint'
 +      )}
 +      status={null}
 +      action={
 +        <Switch
-+          checked={strict}
++          checked={politicalMode}
 +          label={t('settingsContentGuard')}
-+          onChange={(checked) => setContentGuard(checked ? 'strict' : 'standard')}
++          onChange={(checked) => setContentGuard(checked ? 'standard' : 'strict')}
 +        />
 +      }
 +    />
@@ -1737,7 +1816,7 @@ index a74b591..6b65fa9 100644
  const LocaleSetting = () => {
    const t = useTranslate()
    const locale = useSettings((state) => state.locale)
-@@ -304,8 +417,9 @@ const TtsVoiceSetting = () => {
+@@ -304,8 +421,9 @@ const TtsVoiceSetting = () => {
            ariaLabel={t('settingsTtsVoice')}
            value={ttsVoice}
            options={[
@@ -2601,7 +2680,7 @@ index 0000000..8aab88b
 +  )
 +}
 diff --git a/src/i18n/en.ts b/src/i18n/en.ts
-index 2d49027..cdf6d1d 100644
+index 2d49027..041499c 100644
 --- a/src/i18n/en.ts
 +++ b/src/i18n/en.ts
 @@ -6,6 +6,16 @@ export const en = {
@@ -2627,11 +2706,11 @@ index 2d49027..cdf6d1d 100644
    settingsLocationRegion: 'Select country or region',
 +  settingsUiBeauty: 'UI styling',
 +  settingsUiBeautyHint: 'Wallpapers and the transparent chat box',
-+  settingsContentGuard: 'Content screening',
++  settingsContentGuard: 'Political-study mode',
 +  settingsContentGuardStandardHint:
-+    'Standard: platform default checks, and partial output is kept when blocked (recommended)',
++    'On: platform default check; partial output is kept when blocked — suited to discussing politics or political-study coursework',
 +  settingsContentGuardStrictHint:
-+    'Strict: maximum screening; blocked replies are hidden entirely',
++    'Off: maximum screening; blocked replies are hidden entirely (stricter, may misfire on coursework questions)',
 +  replyTruncated: 'This reply was cut off by the safety system. The text above is what had been generated.',
 +  settingsPersonalization: 'Personalization',
 +  settingsPersonalizationHint: 'System prompt and thinking intensity',
@@ -2710,7 +2789,7 @@ index 2d49027..cdf6d1d 100644
 +  consoleCompressFailed: 'Compression failed. Please try again later.',
  } satisfies Record<keyof typeof zh, string>
 diff --git a/src/i18n/zh.ts b/src/i18n/zh.ts
-index d99f058..9cabf6b 100644
+index d99f058..cfc4288 100644
 --- a/src/i18n/zh.ts
 +++ b/src/i18n/zh.ts
 @@ -4,6 +4,15 @@ export const zh = {
@@ -2735,9 +2814,9 @@ index d99f058..9cabf6b 100644
    settingsLocationRegion: '请选择国家或地区',
 +  settingsUiBeauty: 'UI 美化',
 +  settingsUiBeautyHint: '壁纸与透明聊天框',
-+  settingsContentGuard: '内容审核',
-+  settingsContentGuardStandardHint: '标准：平台默认检查，被拒时保留已输出内容（推荐用于证据整理）',
-+  settingsContentGuardStrictHint: '严格：最高强度审核，被拒时隐藏全部已输出内容',
++  settingsContentGuard: '思政模式',
++  settingsContentGuardStandardHint: '开启：平台默认强度检查，被拒时保留已输出内容，适合讨论政治、思政作业与观点整理',
++  settingsContentGuardStrictHint: '关闭：按最高强度审核，被拒时隐藏全部已输出内容（更严格，可能误伤作业类提问）',
 +  replyTruncated: '此回复在生成过程中被安全机制截断，以上是已输出的部分内容。',
 +  settingsPersonalization: '个性化',
 +  settingsPersonalizationHint: '系统提示词与思考强度',
