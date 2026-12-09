@@ -2502,10 +2502,10 @@ index 0000000..c3b4cc5
 +export const closeSessionSearch = () => useSessionSearch.setState({ open: false })
 diff --git a/src/components/wallpaper/WallpaperLayers.module.css b/src/components/wallpaper/WallpaperLayers.module.css
 new file mode 100644
-index 0000000..b0bb204
+index 0000000..e6fcde9
 --- /dev/null
 +++ b/src/components/wallpaper/WallpaperLayers.module.css
-@@ -0,0 +1,52 @@
+@@ -0,0 +1,69 @@
 +/* 壁纸层：固定在内容后面，不接收点击。
 +   z-index 用负值，保证只压在其他壁纸之上、内容之下 */
 +.layer {
@@ -2514,10 +2514,28 @@ index 0000000..b0bb204
 +  z-index: -2;
 +  width: 100%;
 +  height: 100%;
-+  object-fit: cover;
-+  object-position: center;
 +  pointer-events: none;
 +  user-select: none;
++}
++
++/* 真正的图片 / 视频铺满外层容器 */
++.media {
++  position: absolute;
++  inset: 0;
++  width: 100%;
++  height: 100%;
++  object-fit: cover;
++  object-position: center;
++}
++
++/* 视频解码出首帧之前不显示（否则是黑屏，半透明叠上去就是灰的），就绪后淡入 */
++.video {
++  opacity: 0;
++  transition: opacity 0.35s ease;
++}
++
++.video[data-ready='1'] {
++  opacity: 1;
 +}
 +
 +/* 透明 PNG 作为装饰层时要保留完整图形，不裁切 */
@@ -2542,10 +2560,9 @@ index 0000000..b0bb204
 +}
 +
 +.launchMedia {
++  position: relative;
 +  width: 100%;
 +  height: 100%;
-+  object-fit: cover;
-+  object-position: center;
 +}
 +
 +@keyframes wallpaperLaunchFade {
@@ -2560,14 +2577,19 @@ index 0000000..b0bb204
 +}
 diff --git a/src/components/wallpaper/WallpaperLayers.tsx b/src/components/wallpaper/WallpaperLayers.tsx
 new file mode 100644
-index 0000000..8aab88b
+index 0000000..de63d26
 --- /dev/null
 +++ b/src/components/wallpaper/WallpaperLayers.tsx
-@@ -0,0 +1,115 @@
+@@ -0,0 +1,172 @@
 +import clsx from 'clsx'
 +import { useEffect, useState } from 'react'
 +import { useChatStore } from '../../services/chat/store.js'
-+import { isVideoMeta, useWallpaperUrls, useWallpapers } from '../../services/wallpapers.js'
++import {
++  isVideoMeta,
++  useWallpaperUrls,
++  useWallpapers,
++  type WallpaperSources,
++} from '../../services/wallpapers.js'
 +import styles from './WallpaperLayers.module.css'
 +
 +/** 启动背景显示时长（淡出后卸载） */
@@ -2575,39 +2597,74 @@ index 0000000..8aab88b
 +
 +const opacityStyle = (opacity: number) => ({ opacity: opacity / 100 })
 +
++/**
++ * 单张壁纸：外面一层负责定位与整体透明度，里面先画「海报帧」，视频解码好后再淡入盖上去。
++ * 视频首帧解码在手机上要 1～3 秒，没有海报时这段时间是黑的（40% 透明下看起来就是灰的）。
++ */
 +const WallpaperMedia = ({
-+  url,
++  source,
 +  video,
 +  className,
 +  style,
++  onPaint,
 +}: {
-+  url: string
++  source: WallpaperSources
 +  video: boolean
 +  className?: string
 +  style?: React.CSSProperties
-+}) =>
-+  video ? (
-+    <video
-+      className={className}
-+      style={style}
-+      src={url}
-+      muted
-+      loop
-+      autoPlay
-+      playsInline
-+      disablePictureInPicture
-+      aria-hidden="true"
-+    />
-+  ) : (
-+    <img className={className} style={style} src={url} alt="" aria-hidden="true" />
++  onPaint: () => void
++}) => {
++  const [ready, setReady] = useState(false)
++  useEffect(() => {
++    setReady(false)
++  }, [source.url])
++  return (
++    <div className={className} style={style} aria-hidden="true">
++      {source.posterUrl ? (
++        <img
++          className={styles.media}
++          src={source.posterUrl}
++          alt=""
++          aria-hidden="true"
++          onLoad={onPaint}
++        />
++      ) : null}
++      {video ? (
++        <video
++          className={clsx(styles.media, styles.video)}
++          data-ready={ready ? '1' : '0'}
++          src={source.url}
++          muted
++          loop
++          autoPlay
++          playsInline
++          preload="auto"
++          disablePictureInPicture
++          aria-hidden="true"
++          onLoadedData={() => {
++            setReady(true)
++            onPaint()
++          }}
++        />
++      ) : (
++        <img className={styles.media} src={source.url} alt="" aria-hidden="true" onLoad={onPaint} />
++      )}
++    </div>
 +  )
++}
++
++/** 背景素材签名：换图/换视频/清空时重置「已画出首帧」的状态 */
++const metaSignature = (items: ReturnType<typeof useWallpapers.getState>['items']): string =>
++  (['launch', 'home', 'chat'] as const)
++    .map((kind) => `${kind}:${items[kind].meta?.mime ?? ''}:${items[kind].meta?.name ?? ''}`)
++    .join('|')
 +
 +/**
 + * 背景层：固定在内容之下、页面背景之上。
 + * - 会话页：只显示「会话背景」；
 + * - 主页（无会话）：「会话背景」在下、「主页背景」在上；
 + * - 启动背景：最上层覆盖，短暂停留后淡出。
-+ * 每张背景各自有「背景强度」（0 接近原生、100 最清楚）；视频一律 muted（不播音轨）并循环。
++ * 页面背景只在**某一层真的画出像素之后**才变透明，避免启动时先露出一片灰底再慢慢出图。
 + */
 +export const WallpaperLayers = () => {
 +  const master = useWallpapers((state) => state.master)
@@ -2616,6 +2673,11 @@ index 0000000..8aab88b
 +  const activeId = useChatStore((state) => state.activeId)
 +  // 启动层只在挂载时计时，不依赖 URL 何时就绪（否则会“先出界面、后补启动图”）
 +  const [launchDone, setLaunchDone] = useState(false)
++  // 每种背景是否已经画出第一帧（图片 onLoad / 视频 loadeddata / 海报 onLoad）
++  const [painted, setPainted] = useState<Record<string, boolean>>({})
++  const signature = metaSignature(items)
++  const markPainted = (kind: string) =>
++    setPainted((prev) => (prev[kind] ? prev : { ...prev, [kind]: true }))
 +
 +  // 是否展示看配置（不等 URL，避免先变透明再加载导致闪一下）
 +  const chatConfigured = master && items.chat.on && items.chat.opacity > 0 && !!items.chat.meta
@@ -2623,13 +2685,22 @@ index 0000000..8aab88b
 +  const launchConfigured = master && items.launch.on && items.launch.opacity > 0 && !!items.launch.meta
 +  const showChat = chatConfigured && !!urls.chat
 +  const showHome = activeId === null && homeConfigured && !!urls.home
++  const showLaunch = launchConfigured && !launchDone
 +  const anyVisible =
 +    (activeId === null ? chatConfigured || homeConfigured : chatConfigured) || launchConfigured
++  // 要变透明，至少得有一层「正在显示且已经画出像素」，否则会露出灰底
++  const showableLayerPainted =
++    (showLaunch && painted.launch) || (showChat && painted.chat) || (showHome && painted.home)
++
++  // 换素材后重新等待首帧
++  useEffect(() => {
++    setPainted({})
++  }, [signature])
 +
 +  // 让页面/框架背景透明，背景才透得出来
 +  useEffect(() => {
 +    const root = document.documentElement
-+    if (anyVisible) {
++    if (anyVisible && showableLayerPainted) {
 +      root.dataset.wallpaper = 'on'
 +    } else {
 +      delete root.dataset.wallpaper
@@ -2637,7 +2708,7 @@ index 0000000..8aab88b
 +    return () => {
 +      delete root.dataset.wallpaper
 +    }
-+  }, [anyVisible])
++  }, [anyVisible, showableLayerPainted])
 +
 +  useEffect(() => {
 +    setLaunchDone(false)
@@ -2651,27 +2722,30 @@ index 0000000..8aab88b
 +        <WallpaperMedia
 +          className={styles.layer}
 +          style={opacityStyle(items.chat.opacity)}
-+          url={urls.chat as string}
++          source={urls.chat as WallpaperSources}
 +          video={isVideoMeta(items.chat.meta)}
++          onPaint={() => markPainted('chat')}
 +        />
 +      ) : null}
 +      {showHome ? (
 +        <WallpaperMedia
 +          className={clsx(styles.layer, styles.overlay)}
 +          style={opacityStyle(items.home.opacity)}
-+          url={urls.home as string}
++          source={urls.home as WallpaperSources}
 +          video={false}
++          onPaint={() => markPainted('home')}
 +        />
 +      ) : null}
 +
-+      {launchConfigured && !launchDone ? (
++      {showLaunch ? (
 +        <div className={styles.launch} aria-hidden="true">
 +          {urls.launch ? (
 +            <WallpaperMedia
 +              className={styles.launchMedia}
 +              style={opacityStyle(items.launch.opacity)}
-+              url={urls.launch}
++              source={urls.launch}
 +              video={isVideoMeta(items.launch.meta)}
++              onPaint={() => markPainted('launch')}
 +            />
 +          ) : null}
 +        </div>
@@ -3956,10 +4030,10 @@ index 078543b..9ed0a66 100644
 \ No newline at end of file
 diff --git a/src/services/wallpapers.ts b/src/services/wallpapers.ts
 new file mode 100644
-index 0000000..c57327d
+index 0000000..7fecbe1
 --- /dev/null
 +++ b/src/services/wallpapers.ts
-@@ -0,0 +1,209 @@
+@@ -0,0 +1,323 @@
 +import { openDB, type IDBPDatabase } from 'idb'
 +import { useEffect, useState } from 'react'
 +import { create } from 'zustand'
@@ -4093,21 +4167,93 @@ index 0000000..c57327d
 +  return dbPromise
 +}
 +
-+const loadBlob = async (kind: WallpaperKind): Promise<Blob | null> => {
++/** 一条壁纸记录：文件本体 + 视频首帧海报（JPEG，用于启动瞬间先画个静止画面） */
++type WallpaperRecord = { blob: Blob; poster?: Blob }
++
++export type WallpaperSources = { url: string; posterUrl?: string }
++
++/** 兼容老数据：早期记录直接就是 Blob，或只是 { blob } */
++const toRecord = (value: unknown): WallpaperRecord | null => {
++  if (value instanceof Blob) {
++    return { blob: value }
++  }
++  if (value && typeof value === 'object' && (value as { blob?: unknown }).blob instanceof Blob) {
++    const record = value as { blob: Blob; poster?: unknown }
++    return {
++      blob: record.blob,
++      poster: record.poster instanceof Blob ? record.poster : undefined,
++    }
++  }
++  return null
++}
++
++const loadRecord = async (kind: WallpaperKind): Promise<WallpaperRecord | null> => {
 +  try {
 +    const db = await getDB()
-+    const value = (await db.get(STORE, kind)) as { blob?: Blob } | undefined
-+    return value?.blob ?? null
++    return toRecord(await db.get(STORE, kind))
 +  } catch {
 +    return null
 +  }
 +}
 +
-+/** 保存壁纸：写文件 + 记录元数据（主页壁纸顺带检测透明像素） */
++/**
++ * 从视频里截一帧当海报：启动时视频解码要 1～3 秒，这期间先显示这张静态图，
++ * 用户就不会看到「灰屏 / 黑屏」的过渡。失败时返回 null（不影响壁纸本身）。
++ */
++export const createVideoPoster = (blob: Blob): Promise<Blob | null> =>
++  new Promise((resolve) => {
++    const url = URL.createObjectURL(blob)
++    const video = document.createElement('video')
++    let settled = false
++    const finish = (poster: Blob | null) => {
++      if (settled) {
++        return
++      }
++      settled = true
++      window.clearTimeout(timer)
++      video.removeAttribute('src')
++      video.load()
++      URL.revokeObjectURL(url)
++      resolve(poster)
++    }
++    const timer = window.setTimeout(() => finish(null), 5000)
++    video.muted = true
++    video.playsInline = true
++    video.preload = 'auto'
++    video.addEventListener('loadeddata', () => {
++      // 直接拿首帧（不依赖 seek：部分机型/无 GPU 环境下 seeked 事件不触发）
++      capture()
++    })
++    const capture = () => {
++      const width = video.videoWidth
++      const height = video.videoHeight
++      if (!width || !height) {
++        finish(null)
++        return
++      }
++      const scale = Math.min(1, 720 / Math.max(width, height))
++      const canvas = document.createElement('canvas')
++      canvas.width = Math.round(width * scale)
++      canvas.height = Math.round(height * scale)
++      const context = canvas.getContext('2d')
++      if (!context) {
++        finish(null)
++        return
++      }
++      context.drawImage(video, 0, 0, canvas.width, canvas.height)
++      canvas.toBlob((poster) => finish(poster), 'image/jpeg', 0.72)
++    }
++    video.addEventListener('error', () => finish(null))
++    video.src = url
++    void video.load()
++  })
++
++/** 保存壁纸：写文件 + 记录元数据；视频顺带生成首帧海报，下次启动秒显 */
 +export const saveWallpaper = async (kind: WallpaperKind, file: File): Promise<void> => {
 +  const meta: WallpaperMeta = { mime: file.type, name: file.name }
++  const poster = file.type.startsWith('video/') ? await createVideoPoster(file) : null
 +  const db = await getDB()
-+  await db.put(STORE, { blob: file }, kind)
++  await db.put(STORE, { blob: file, ...(poster ? { poster } : {}) } satisfies WallpaperRecord, kind)
 +  setItemMeta(kind, meta)
 +}
 +
@@ -4123,47 +4269,89 @@ index 0000000..c57327d
 +
 +/**
 + * 读出三种壁纸的 objectURL（没设置的为 undefined）。
-+ * 元数据变化时重新创建，旧 URL 会被回收，避免内存泄漏。
++ * 三张壁纸**并行**读取（串行会让排在后面的会话壁纸晚好几秒），旧的 URL 会被回收。
++ * 视频若还没有海报（老数据），后台补生成一张并写回，下次启动即可秒显。
 + */
-+export const useWallpaperUrls = (): Partial<Record<WallpaperKind, string>> => {
++export const useWallpaperUrls = (): Partial<Record<WallpaperKind, WallpaperSources>> => {
 +  const signature = useWallpapers((state) =>
 +    KINDS.map(
 +      (kind) => `${kind}:${state.items[kind].meta?.mime ?? ''}:${state.items[kind].meta?.name ?? ''}`
 +    ).join('|')
 +  )
-+  const [urls, setUrls] = useState<Partial<Record<WallpaperKind, string>>>({})
++  const [urls, setUrls] = useState<Partial<Record<WallpaperKind, WallpaperSources>>>({})
 +
 +  useEffect(() => {
 +    let cancelled = false
-+    const created: Partial<Record<WallpaperKind, string>> = {}
++    const created: Partial<Record<WallpaperKind, WallpaperSources>> = {}
++    /** 延迟补海报的定时器，卸载时统一清掉 */
++    const cleanupTimers: (() => void)[] = []
++
++    const dispose = () => {
++      for (const cancelTimer of cleanupTimers) {
++        cancelTimer()
++      }
++      for (const source of Object.values(created)) {
++        if (source?.url) {
++          URL.revokeObjectURL(source.url)
++        }
++        if (source?.posterUrl) {
++          URL.revokeObjectURL(source.posterUrl)
++        }
++      }
++    }
 +
 +    const run = async () => {
-+      for (const kind of KINDS) {
-+        const blob = await loadBlob(kind)
-+        if (blob && !cancelled) {
-+          created[kind] = URL.createObjectURL(blob)
++      const records = await Promise.all(
++        KINDS.map(async (kind) => [kind, await loadRecord(kind)] as const)
++      )
++      for (const [kind, record] of records) {
++        if (!record || cancelled) {
++          continue
++        }
++        const source: WallpaperSources = { url: URL.createObjectURL(record.blob) }
++        if (record.poster) {
++          source.posterUrl = URL.createObjectURL(record.poster)
++        }
++        created[kind] = source
++        // 判断是不是视频：blob 的 type 可能为空（某些来源只给 octet-stream），再看元数据
++        const isVideo =
++          record.blob.type.startsWith('video/') ||
++          (useWallpapers.getState().items[kind].meta?.mime ?? '').startsWith('video/')
++        if (!record.poster && isVideo) {
++          // 老数据没有海报：延迟一会儿再补，避免和正在显示的视频抢解码器；
++          // 生成后持久化，下次启动就能用海报秒显
++          const timer = window.setTimeout(() => void createVideoPoster(record.blob).then(async (poster) => {
++            if (!poster) {
++              return
++            }
++            try {
++              const db = await getDB()
++              await db.put(STORE, { blob: record.blob, poster } satisfies WallpaperRecord, kind)
++            } catch {
++              // 写不回就只在本次生效
++            }
++            if (cancelled) {
++              return
++            }
++            const posterUrl = URL.createObjectURL(poster)
++            created[kind] = { ...(created[kind] as WallpaperSources), posterUrl }
++            setUrls({ ...created })
++          }), 1500)
++          cleanupTimers.push(() => window.clearTimeout(timer))
 +        }
 +      }
 +      if (cancelled) {
-+        for (const url of Object.values(created)) {
-+          if (url) {
-+            URL.revokeObjectURL(url)
-+          }
-+        }
++        dispose()
 +        return
 +      }
-+      setUrls(created)
++      setUrls({ ...created })
 +    }
 +
 +    void run()
 +
 +    return () => {
 +      cancelled = true
-+      for (const url of Object.values(created)) {
-+        if (url) {
-+          URL.revokeObjectURL(url)
-+        }
-+      }
++      dispose()
 +    }
 +  }, [signature])
 +
