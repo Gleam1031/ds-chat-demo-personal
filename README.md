@@ -1,11 +1,15 @@
 # DS Demo —— DeepSeek 原生壳 App（Capacitor）
 
+> ## ⬇️ 最新版下载：[**DS-Demo-v1.0.7.apk**](https://github.com/Gleam1031/ds-chat-demo-personal/releases/download/v1.0.7/DS-Demo-v1.0.7.apk)
+> 6.13 MB · Android 7.0+（minSdk 24）· versionCode 107 —— 含**仪表盘**、**上下文压缩键**、**代码优化补丁**
+>
+> 覆盖安装即可升级，聊天记录 / API Key / 个性化设置都会保留。
 
 ## 直接下载安装
 
 | 版本 | 说明 | 下载 |
 | --- | --- | --- |
-| **v1.0.7**（最新） | 新增「内容审核」开关：标准（平台默认检查，被拒时**保留已输出内容**并标注截断）／严格（最高强度审核，被拒时隐藏内容） | [**DS-Demo-v1.0.7.apk**](https://github.com/Gleam1031/ds-chat-demo-personal/releases/download/v1.0.7/DS-Demo-v1.0.7.apk) |
+| **v1.0.7**（最新） | **仪表盘**（Token 总用量 / 上下文占比 / 本会话金额）、**上下文压缩键**（把早期轮次压成摘要，可撤销）、**代码优化补丁**（会话列表窗口化、避免强制重排、修复顶栏遮挡与启动灰屏）、思政模式 | [**DS-Demo-v1.0.7.apk**](https://github.com/Gleam1031/ds-chat-demo-personal/releases/download/v1.0.7/DS-Demo-v1.0.7.apk) |
 | v1.0.6 | 新增「UI 美化」页（壁纸 + 透明聊天框，总开关直接放在通用设置行）、「系统提示词」可折叠（保存后自动收起） | [DS-Demo-v1.0.6.apk](https://github.com/Gleam1031/ds-chat-demo-personal/releases/download/v1.0.6/DS-Demo-v1.0.6.apk) |
 | v1.0.5 | 毛玻璃输入框与用户气泡（浅色白玻璃／深色黑玻璃）、个性新增玻璃开关与不透明度滑条、修复手机端回车不能换行 | [DS-Demo-v1.0.5.apk](https://github.com/Gleam1031/ds-chat-demo-personal/releases/download/v1.0.5/DS-Demo-v1.0.5.apk) |
 | v1.0.4 | 背景壁纸（主页／启动／会话，图片与无声视频、可调强度）、自动朗读开关 | [DS-Demo-v1.0.4.apk](https://github.com/Gleam1031/ds-chat-demo-personal/releases/download/v1.0.4/DS-Demo-v1.0.4.apk) |
