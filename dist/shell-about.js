@@ -26,8 +26,14 @@
     '<path d="M3.7 3.7 L14.3 14.3 M14.3 3.7 L3.7 14.3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>' +
     '</svg>';
 
-  /** 右上角是否已被 App 自己的按钮占用（壳层自己的按钮不算） */
-  const SHELL_BTN_IDS = [BTN_ID, 'dsh-auto-read-btn'];
+  /**
+   * 右上角是否已被 App 自己的按钮占用（壳层自己的按钮不算）。
+   *
+   * ⚠️ 这里的 getBoundingClientRect() 会强制同步布局：DOM 刚变过（正在流式输出、
+   * 刚打开抽屉等）时，一次就要几十毫秒。所以**不能**无条件高频调用，
+   * 只允许在结构真正变化时、以及抽屉关闭时由 tick() 触发。
+   */
+  const SHELL_BTN_IDS = [BTN_ID, 'dsh-auto-read-btn', 'dsh-console-btn'];
   const isSlotBusy = () => {
     const vw = window.innerWidth;
     const slotLeft = vw - 54;
@@ -58,8 +64,34 @@
   const place = () => {
     const btn = document.getElementById(BTN_ID);
     if (!btn) return;
-    btn.dataset.shifted = isSlotBusy() ? '1' : '0';
+    const shifted = isSlotBusy() ? '1' : '0';
+    // 值没变就不写属性：attribute 写入会触发样式失效，白花钱
+    if (btn.dataset.shifted !== shifted) btn.dataset.shifted = shifted;
     syncVisibility();
+  };
+
+  /** 抽屉打开时壳层按钮都被隐藏了，没必要再量位置 */
+  const drawerOpen = () => !!document.querySelector('[class*="drawer-"]');
+
+  /**
+   * 轻量轮询：先用"结构指纹"判断值不值得量位置。
+   * 直接每 300ms 调 place() 会在流式输出/滚动时反复强制同步布局（实测单次 40–70ms），
+   * 不但卡动画，还平白耗电。指纹只查节点数量和视口宽度，不碰布局。
+   */
+  let lastStamp = '';
+  const stamp = () =>
+    `${window.innerWidth}|${document.getElementsByTagName('button').length}|${
+      document.getElementsByTagName('a').length
+    }`;
+
+  const tick = (force = false) => {
+    if (!document.getElementById(BTN_ID)) return;
+    if (drawerOpen()) return;
+    const next = stamp();
+    if (!force && next === lastStamp) return;
+    lastStamp = next;
+    // 放到下一帧再量：那一帧本来就要布局，量位置等于顺便做，不是额外开销
+    requestAnimationFrame(place);
   };
 
   const buildPanel = () => {
@@ -237,10 +269,10 @@
     }, 1000);
 
     place();
-    window.addEventListener('resize', place);
-    window.addEventListener('orientationchange', place);
-    // 顶栏会在「主页 ↔ 会话页」之间切换按钮，用低频轮询跟上（很轻量）
-    setInterval(place, 300);
+    window.addEventListener('resize', () => tick(true));
+    window.addEventListener('orientationchange', () => tick(true));
+    // 顶栏会在「主页 ↔ 会话页」之间切换按钮：300ms 看一眼指纹，只有结构变了才真的去量
+    setInterval(tick, 300);
   };
 
   if (document.readyState === 'loading') {

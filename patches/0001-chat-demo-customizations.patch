@@ -2049,7 +2049,7 @@ index 6ccb2cf..86b90ce 100644
    display: none;
    flex-shrink: 0;
 diff --git a/src/components/sider/SessionItem.tsx b/src/components/sider/SessionItem.tsx
-index c50dd62..28c34d1 100644
+index c50dd62..84968b5 100644
 --- a/src/components/sider/SessionItem.tsx
 +++ b/src/components/sider/SessionItem.tsx
 @@ -1,14 +1,20 @@
@@ -2075,7 +2075,12 @@ index c50dd62..28c34d1 100644
  export const SessionItem = memo(function SessionItem({
    session,
    active,
-@@ -20,7 +26,38 @@ export const SessionItem = memo(function SessionItem({
+@@ -16,11 +22,42 @@ export const SessionItem = memo(function SessionItem({
+ }: {
+   session: SessionSummary
+   active: boolean
+-  onDelete: () => void
++  onDelete: (session: SessionSummary) => void
  }) {
    const t = useTranslate()
    const [editing, setEditing] = useState(false)
@@ -2156,7 +2161,12 @@ index c50dd62..28c34d1 100644
              {
                key: 'rename',
                label: t('sessionItemMenuRenameOption'),
-@@ -74,9 +138,12 @@ export const SessionItem = memo(function SessionItem({
+@@ -70,13 +134,16 @@ export const SessionItem = memo(function SessionItem({
+               label: t('delete'),
+               icon: <IconTrashOutline16 />,
+               danger: true,
+-              onSelect: onDelete,
++              onSelect: () => onDelete(session),
              },
            ]}
          >
@@ -2361,7 +2371,7 @@ index 0000000..cff9ba5
 +  return open ? <SessionSearchDialog /> : null
 +}
 diff --git a/src/components/sider/Sider.module.css b/src/components/sider/Sider.module.css
-index 053be7e..a3979e8 100644
+index 053be7e..2c43d80 100644
 --- a/src/components/sider/Sider.module.css
 +++ b/src/components/sider/Sider.module.css
 @@ -79,6 +79,34 @@
@@ -2399,8 +2409,61 @@ index 053be7e..a3979e8 100644
  .listWrap {
    position: relative;
    flex: 1;
+@@ -198,12 +226,52 @@
+   bottom: 0;
+   left: 0;
+   z-index: 800;
++  /* 只动 transform：走合成层，不触发重排，抽屉是滑进来而不是"啪"地出现 */
++  will-change: transform;
++  animation: dsh-sider-in 220ms cubic-bezier(0.32, 0.72, 0, 1);
++
++  &.leaving {
++    pointer-events: none;
++    animation: dsh-sider-out 180ms cubic-bezier(0.4, 0, 1, 1) forwards;
++  }
+ }
+ 
+ .drawerMask {
+   position: absolute;
+   inset: 0;
+   z-index: 799;
++
++  &.leaving {
++    pointer-events: none;
++  }
++}
++
++@keyframes dsh-sider-in {
++  from {
++    transform: translateX(-100%);
++  }
++
++  to {
++    transform: translateX(0);
++  }
++}
++
++@keyframes dsh-sider-out {
++  from {
++    transform: translateX(0);
++  }
++
++  to {
++    transform: translateX(-100%);
++  }
++}
++
++/* 系统开了「减弱动态效果」就不滑，直接切换 */
++@media (prefers-reduced-motion: reduce) {
++  .drawer,
++  .drawer.leaving {
++    animation: none;
++  }
+ }
+ 
+ .mobile {
 diff --git a/src/components/sider/Sider.module.css.d.ts b/src/components/sider/Sider.module.css.d.ts
-index 9a5bde3..061a097 100644
+index 9a5bde3..b5df018 100644
 --- a/src/components/sider/Sider.module.css.d.ts
 +++ b/src/components/sider/Sider.module.css.d.ts
 @@ -4,6 +4,7 @@ declare const styles: {
@@ -2411,13 +2474,22 @@ index 9a5bde3..061a097 100644
    readonly "listWrap": string;
    readonly "list": string;
    readonly "section": string;
+@@ -16,6 +17,7 @@ declare const styles: {
+   readonly "collapsedGroup": string;
+   readonly "drawer": string;
+   readonly "drawerMask": string;
++  readonly "leaving": string;
+   readonly "mobile": string;
+ };
+ export = styles;
 diff --git a/src/components/sider/Sider.tsx b/src/components/sider/Sider.tsx
-index 2f3cf56..7a5c968 100644
+index 2f3cf56..6556437 100644
 --- a/src/components/sider/Sider.tsx
 +++ b/src/components/sider/Sider.tsx
 @@ -1,9 +1,11 @@
  import clsx from 'clsx'
- import { useEffect, useMemo, useState } from 'react'
+-import { useEffect, useMemo, useState } from 'react'
++import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
  import { useTranslate } from '../../i18n/index.js'
 -import { IconPanelLeftOutline16, IconSettingsOutline16, NewChatIcon } from '../base/icons.js'
 +import { IconPanelLeftOutline16, IconSearchOutline16, IconSettingsOutline16, NewChatIcon } from '../base/icons.js'
@@ -2484,6 +2556,264 @@ index 2f3cf56..7a5c968 100644
        <button
          type="button"
          className={styles.newChat}
+@@ -75,21 +107,7 @@ export const Sider = ({ mobile = false }: { mobile?: boolean }) => {
+         {t('newChat')}
+       </button>
+       <div className={styles.listWrap}>
+-        <div className={styles.list}>
+-          {groups.map((group) => (
+-            <div key={group.key} className={styles.section}>
+-              <div className={styles.sectionHeader}>{group.label}</div>
+-              {group.sessions.map((session) => (
+-                <SessionItem
+-                  key={session.id}
+-                  session={session}
+-                  active={session.id === activeId}
+-                  onDelete={() => setDeleting(session)}
+-                />
+-              ))}
+-            </div>
+-          ))}
+-        </div>
++        <SessionList groups={groups} activeId={activeId} onDelete={setDeleting} />
+       </div>
+       <div className={styles.bottom}>
+         <button type="button" className={styles.settings} onClick={() => openSettings('general')}>
+@@ -140,16 +158,231 @@ export const Sider = ({ mobile = false }: { mobile?: boolean }) => {
+   )
+ }
+ 
++type SessionGroup = { key: string; label: string; sessions: SessionSummary[] }
++
++/** 实测行高之前用的初始值，与 SessionItem.module.css / Sider.module.css 对齐（移动端更高一些） */
++const defaultRowHeights = () => {
++  const dense = typeof window !== 'undefined' && window.matchMedia('(max-width: 767px)').matches
++  return { item: dense ? 44 : 40, header: dense ? 29 : 22 }
++}
++
++/** 分组之间的竖向间距 = .section 的 margin-top(16) + padding-top(4) */
++const SECTION_GAP = 20
++/** 首分组没有 margin-top，只剩 padding-top */
++const SECTION_PAD = 4
++/** 视口上下各多渲染多远，快速滑动时不容易露白 */
++const OVERSCAN = 600
++/** 少于这么多条就全量渲染，行为与上游一致（小列表没必要窗口化） */
++const VIRTUALIZE_MIN = 60
++
++/**
++ * 会话列表。会话多时（实测上千条）全量渲染会把主线程按住一两秒，
++ * 抽屉点开后要明显卡一下才出现，因此只渲染视口附近的条目，
++ * 其余分组用等高占位撑住滚动条，滚动位置和列表总高度保持不变。
++ */
++const SessionList = ({
++  groups,
++  activeId,
++  onDelete,
++}: {
++  groups: SessionGroup[]
++  activeId: string | null
++  onDelete: (session: SessionSummary) => void
++}) => {
++  const listRef = useRef<HTMLDivElement | null>(null)
++  const frameRef = useRef(0)
++  const measuredRef = useRef(false)
++  const [scrollTop, setScrollTop] = useState(0)
++  const [viewportHeight, setViewportHeight] = useState(() =>
++    typeof window === 'undefined' ? 0 : window.innerHeight
++  )
++  const [rowHeight, setRowHeight] = useState(defaultRowHeights)
++
++  const total = useMemo(
++    () => groups.reduce((count, group) => count + group.sessions.length, 0),
++    [groups]
++  )
++  const virtualize = total > VIRTUALIZE_MIN
++
++  // 每行（分组标题 / 会话条目）的纵向起点，用来算视口窗口
++  const layout = useMemo(() => {
++    const offsets: number[] = []
++    const sections: { headerRow: number; firstItemRow: number; itemStart: number; end: number }[] = []
++    let y = 0
++    groups.forEach((group, index) => {
++      // 首分组没有 margin-top，只有 padding-top
++      y += index > 0 ? SECTION_GAP : SECTION_PAD
++      const headerRow = offsets.length
++      offsets.push(y)
++      y += rowHeight.header
++      const itemStart = y
++      for (let i = 0; i < group.sessions.length; i += 1) {
++        offsets.push(y)
++        y += rowHeight.item
++      }
++      sections.push({ headerRow, firstItemRow: headerRow + 1, itemStart, end: y })
++    })
++    return { offsets, sections, total: y }
++  }, [groups, rowHeight])
++
++  const windows = useMemo(() => {
++    if (!virtualize) {
++      return []
++    }
++    const top = Math.max(0, scrollTop - OVERSCAN)
++    const bottom = scrollTop + viewportHeight + OVERSCAN
++    return groups.map((group, index) => {
++      const section = layout.sections[index]
++      const sectionStart = layout.offsets[section.headerRow] ?? 0
++      const count = group.sessions.length
++      if (section.end <= top || sectionStart >= bottom) {
++        return null
++      }
++      const clamp = (value: number) => Math.min(count, Math.max(0, value))
++      return {
++        from: clamp(Math.floor((top - section.itemStart) / rowHeight.item)),
++        to: clamp(Math.ceil((bottom - section.itemStart) / rowHeight.item)),
++      }
++    })
++  }, [virtualize, groups, layout, rowHeight, scrollTop, viewportHeight])
++
++  // 首次渲染后按真实 DOM 校正行高：CSS 改了也不会算错位置
++  useLayoutEffect(() => {
++    if (measuredRef.current) {
++      return
++    }
++    const list = listRef.current
++    const item = list?.querySelector<HTMLElement>('[class*="item-"]')
++    const header = list?.querySelector<HTMLElement>('[class*="sectionHeader-"]')
++    if (!item || !header) {
++      return
++    }
++    measuredRef.current = true
++    const itemHeight = Math.round(item.getBoundingClientRect().height)
++    const headerHeight = Math.round(header.getBoundingClientRect().height)
++    setRowHeight((current) =>
++      current.item === itemHeight && current.header === headerHeight
++        ? current
++        : { item: itemHeight, header: headerHeight }
++    )
++  })
++
++  // 视口高度变化（进入全屏、旋转、软键盘）时重算可见范围
++  useLayoutEffect(() => {
++    const list = listRef.current
++    if (!list) {
++      return
++    }
++    const sync = () => setViewportHeight(list.clientHeight)
++    sync()
++    const observer = new ResizeObserver(sync)
++    observer.observe(list)
++    return () => observer.disconnect()
++  }, [])
++
++  useEffect(
++    () => () => {
++      if (frameRef.current) {
++        cancelAnimationFrame(frameRef.current)
++      }
++    },
++    []
++  )
++
++  // 滚动只在下一帧读一次位置，避免滚动事件里连续 setState
++  const onScroll = () => {
++    if (frameRef.current) {
++      return
++    }
++    frameRef.current = requestAnimationFrame(() => {
++      frameRef.current = 0
++      const list = listRef.current
++      if (list) {
++        setScrollTop(list.scrollTop)
++      }
++    })
++  }
++
++  const renderItem = useCallback(
++    (session: SessionSummary) => (
++      <SessionItem
++        key={session.id}
++        session={session}
++        active={session.id === activeId}
++        onDelete={onDelete}
++      />
++    ),
++    [activeId, onDelete]
++  )
++
++  return (
++    <div className={styles.list} ref={listRef} onScroll={onScroll}>
++      {groups.map((group, index) => {
++        const count = group.sessions.length
++        if (!virtualize) {
++          return (
++            <div key={group.key} className={styles.section}>
++              <div className={styles.sectionHeader}>{group.label}</div>
++              {group.sessions.map(renderItem)}
++            </div>
++          )
++        }
++        const slice = windows[index]
++        if (!slice) {
++          // 整组都在视口之外：只留占位，保证滚动条长度和位置不变
++          return (
++            <div
++              key={group.key}
++              className={styles.section}
++              style={{ height: rowHeight.header + count * rowHeight.item }}
++            />
++          )
++        }
++        const head = group.sessions.slice(0, slice.from)
++        const body = group.sessions.slice(slice.from, slice.to)
++        const tail = group.sessions.slice(slice.to)
++        return (
++          <div key={group.key} className={styles.section}>
++            <div className={styles.sectionHeader}>{group.label}</div>
++            {head.length > 0 ? <div style={{ height: head.length * rowHeight.item }} /> : null}
++            {body.map(renderItem)}
++            {tail.length > 0 ? <div style={{ height: tail.length * rowHeight.item }} /> : null}
++          </div>
++        )
++      })}
++    </div>
++  )
++}
++
++/** 抽屉退场动画时长，与 Sider.module.css 里的 dsh-sider-out 保持一致 */
++const DRAWER_EXIT_MS = 180
++
+ /** 移动端抽屉：浮在页面上方，点空白区域关闭。 */
+ export const MobileSider = () => {
+   const open = useMobileSider((state) => state.open)
+-  if (!open) {
++  // 关闭时先播完退场动画再卸载，避免抽屉"啪"地一下消失
++  const [mounted, setMounted] = useState(open)
++  useEffect(() => {
++    if (open) {
++      setMounted(true)
++      return
++    }
++    if (!mounted) {
++      return
++    }
++    const timer = setTimeout(() => setMounted(false), DRAWER_EXIT_MS)
++    return () => clearTimeout(timer)
++  }, [open, mounted])
++  if (!mounted) {
+     return null
+   }
+   return (
+     <>
+-      <div className={styles.drawerMask} onClick={closeMobileSider} />
+-      <div className={styles.drawer}>
++      <div
++        className={clsx(styles.drawerMask, !open && styles.leaving)}
++        onClick={open ? closeMobileSider : undefined}
++      />
++      <div className={clsx(styles.drawer, !open && styles.leaving)}>
+         <Sider mobile />
+       </div>
+     </>
 diff --git a/src/components/sider/sessionSearchState.ts b/src/components/sider/sessionSearchState.ts
 new file mode 100644
 index 0000000..c3b4cc5
