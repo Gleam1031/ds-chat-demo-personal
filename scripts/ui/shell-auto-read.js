@@ -82,6 +82,10 @@
     btn.addEventListener('click', toggle);
     mountHost().append(btn);
     paint();
+    // 抽屉开合时隐藏自己：用事件改 class，不用 CSS :has()（理由见 shell-about.js）
+    const syncDrawer = (hidden) => btn.classList.toggle('dsh-drawer-hidden', hidden);
+    window.addEventListener('dsh:drawer', (event) => syncDrawer(!!event.detail));
+    syncDrawer(!!document.querySelector('[class*="drawer-"]'));
     // frame 万一被重建，重新挂回去（很轻量）
     setInterval(() => {
       const el = document.getElementById(BTN_ID);

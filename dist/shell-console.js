@@ -36,6 +36,11 @@
       window.dispatchEvent(new CustomEvent('dsh:console:open'));
     });
     mountHost().append(btn);
+    // 抽屉开合时隐藏自己：用事件改 class，不用 CSS :has()（:has() 锚在 .frame 上，
+    // 会让整棵子树在每次 DOM 改动时重算样式，长会话下打字要卡 100ms+）
+    const syncDrawer = (hidden) => btn.classList.toggle('dsh-drawer-hidden', hidden);
+    window.addEventListener('dsh:drawer', (event) => syncDrawer(!!event.detail));
+    syncDrawer(!!document.querySelector('[class*="drawer-"]'));
     // frame 万一被重建，重新挂回去
     setInterval(() => {
       const el = document.getElementById(BTN_ID);

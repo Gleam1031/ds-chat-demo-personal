@@ -299,3 +299,4 @@ TTS 服务端会过滤代码块、表格、引用标记与长公式；同一消�
 | 4 | 壁纸/玻璃是纯 CSS（`html[data-wallpaper]` / `html[data-glass]`），新增页面若引入不透明大块会"截断"壁纸 |
 | 5 | 补丁必须保持 **LF 行尾**（仓库已加 `.gitattributes`），否则 Windows 下 `git apply` 会整片失败 |
 | 7 | 无自有后端：所有 Key 校验、限流、计费都由 `api.deepseek.com` 侧承担 |
+| 8 | **样式重算成本**：`.frame` 是整棵 UI 的挂载点，长会话有 1.5 万+ 元素。锚在 `.frame` 上的 `:has()` 选择器、以及写在 `.frame` 上的 CSS 自定义属性，都会让整棵子树重算样式——实测每次按键 +110~160ms、弹键盘 +899ms。壳层因此改用「class + `dsh:drawer` 事件」，视口尺寸改用内联 `height/top`。新增壳层样式时**不要**在 `.frame` 上写自定义属性，也不要用 `:has()` 锚它 |

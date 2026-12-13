@@ -195,9 +195,14 @@
   display: none !important;
 }
 /* ============================================================
-   侧边栏抽屉打开时，两个壳层按钮直接隐藏（:has 即时生效，无轮询延迟）。
-   按钮都挂在 App 的 .frame 里，抽屉也在这里，所以用 frame:has(抽屉) 判断。
+   侧边栏抽屉打开时，三个壳层入口直接隐藏。
+   这里**故意不用** `div[class*='frame-']:has([class*='drawer'])`：
+   `:has()` 锚在 .frame 上时，frame 内任何后代改动（打字时按钮换 class、
+   输入框高度变化…）都会让整棵子树重算样式 —— 长会话 1.5 万个元素，
+   实测每次按键多花 110–160ms，聊天框明显卡顿。
+   现在由 chat-demo 的 MobileSider 在挂载/卸载时派发 `dsh:drawer` 事件，
+   各壳层脚本收到后只给自己的按钮加/去这个 class（叶子节点，重算成本 ~0）。
    ============================================================ */
-div[class*='frame-']:has([class*='drawer']) :is(.dsh-about-btn, .dsh-auto-read-btn, .dsh-console-btn) {
+.dsh-drawer-hidden {
   display: none !important;
 }

@@ -139,7 +139,7 @@ index 68849f3..990ef60 100644
  
  body {
 diff --git a/src/app/viewport.ts b/src/app/viewport.ts
-index b01e996..1ebcba4 100644
+index b01e996..2b7186b 100644
 --- a/src/app/viewport.ts
 +++ b/src/app/viewport.ts
 @@ -14,8 +14,13 @@ const preventPageScroll = (event: TouchEvent) => {
@@ -157,6 +157,35 @@ index b01e996..1ebcba4 100644
      element && element !== document.body;
      element = element.parentElement
    ) {
+@@ -55,8 +60,8 @@ export const useMobileViewport = (enabled: boolean) => {
+     const inputSelector = 'textarea, input:not([type="file"])'
+     let animationFrame = 0
+     const reset = () => {
+-      frame.style.removeProperty('--app-viewport-height')
+-      frame.style.removeProperty('--app-viewport-top')
++      frame.style.removeProperty('height')
++      frame.style.removeProperty('top')
+     }
+     const update = () => {
+       // 双指缩放由浏览器处理，保持当前布局尺寸。
+@@ -68,11 +73,12 @@ export const useMobileViewport = (enabled: boolean) => {
+         reset()
+         return
+       }
+-      frame.style.setProperty(
+-        '--app-viewport-height',
+-        `${viewport?.height ?? window.innerHeight}px`
+-      )
+-      frame.style.setProperty('--app-viewport-top', `${viewport?.offsetTop ?? 0}px`)
++      // 用普通内联样式而不是自定义属性：自定义属性写在 .frame 上时，
++      // Blink 无法判断哪些后代用到它，会把整棵子树标记为需要重算样式。
++      // 长会话（1.5 万个元素）里键盘弹出的过程会回调十几次，实测累计 ~900ms 卡顿，
++      // 换成 height/top 后只有一次布局（本来就要做）。
++      frame.style.height = `${viewport?.height ?? window.innerHeight}px`
++      frame.style.top = `${viewport?.offsetTop ?? 0}px`
+     }
+     const scheduleFrame = () => {
+       cancelAnimationFrame(animationFrame)
 diff --git a/src/components/base/Switch.module.css b/src/components/base/Switch.module.css
 new file mode 100644
 index 0000000..1b6b223
@@ -2483,7 +2512,7 @@ index 9a5bde3..b5df018 100644
  };
  export = styles;
 diff --git a/src/components/sider/Sider.tsx b/src/components/sider/Sider.tsx
-index 2f3cf56..6556437 100644
+index 2f3cf56..5d23d40 100644
 --- a/src/components/sider/Sider.tsx
 +++ b/src/components/sider/Sider.tsx
 @@ -1,9 +1,11 @@
@@ -2579,7 +2608,7 @@ index 2f3cf56..6556437 100644
        </div>
        <div className={styles.bottom}>
          <button type="button" className={styles.settings} onClick={() => openSettings('general')}>
-@@ -140,16 +158,231 @@ export const Sider = ({ mobile = false }: { mobile?: boolean }) => {
+@@ -140,16 +158,246 @@ export const Sider = ({ mobile = false }: { mobile?: boolean }) => {
    )
  }
  
@@ -2799,6 +2828,21 @@ index 2f3cf56..6556437 100644
 +    const timer = setTimeout(() => setMounted(false), DRAWER_EXIT_MS)
 +    return () => clearTimeout(timer)
 +  }, [open, mounted])
++
++  // 通知壳层「抽屉在不在」：壳层据此隐藏自己那几个顶栏入口。
++  // 以前是用 CSS `div[class*='frame-']:has([class*='drawer'])` 判断，但 `:has()` 锚在
++  // .frame 上，frame 里任何后代改动都会让整棵子树重算样式 —— 长会话 1.5 万个元素，
++  // 实测每敲一个字多花 110~160ms，聊天框明显卡顿。
++  useEffect(() => {
++    if (!mounted) {
++      return
++    }
++    window.dispatchEvent(new CustomEvent('dsh:drawer', { detail: true }))
++    return () => {
++      window.dispatchEvent(new CustomEvent('dsh:drawer', { detail: false }))
++    }
++  }, [mounted])
++
 +  if (!mounted) {
      return null
    }

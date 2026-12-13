@@ -61,6 +61,17 @@
     if (!home && open) closePanel();
   };
 
+  /**
+   * 抽屉出现/消失时隐藏自己。
+   * 用 `dsh:drawer` 事件 + class 切换，而不是 CSS `:has([class*=drawer])`：
+   * 那个选择器锚在 .frame 上，frame 里任何后代改动都会让整棵子树重算样式
+   * （长会话 1.5 万个元素，实测每次按键 +110~160ms），是聊天框卡顿的主因。
+   */
+  const syncDrawerHidden = (hidden) => {
+    const btn = document.getElementById(BTN_ID);
+    if (btn) btn.classList.toggle('dsh-drawer-hidden', hidden);
+  };
+
   const place = () => {
     const btn = document.getElementById(BTN_ID);
     if (!btn) return;
@@ -271,6 +282,10 @@
     place();
     window.addEventListener('resize', () => tick(true));
     window.addEventListener('orientationchange', () => tick(true));
+    // 抽屉开合由 chat-demo 派发事件（见 patches 里的 MobileSider），只切自己这个按钮的 class
+    window.addEventListener('dsh:drawer', (event) => syncDrawerHidden(!!event.detail));
+    // 事件到达之前就已经开着抽屉的情况：装好按钮时补查一次
+    syncDrawerHidden(drawerOpen());
     // 顶栏会在「主页 ↔ 会话页」之间切换按钮：300ms 看一眼指纹，只有结构变了才真的去量
     setInterval(tick, 300);
   };
