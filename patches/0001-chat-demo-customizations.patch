@@ -847,11 +847,119 @@ index cfeb9e0..a165feb 100644
        {answer ? (
          <Markdown
            className="ds-assistant-message-main-content"
+diff --git a/src/components/messages/MessageList.module.css b/src/components/messages/MessageList.module.css
+index 31f7b73..517ad62 100644
+--- a/src/components/messages/MessageList.module.css
++++ b/src/components/messages/MessageList.module.css
+@@ -35,3 +35,13 @@
+   margin: 0 auto;
+   padding-bottom: 24px;
+ }
++
++/* 开头部分与最近窗口之间的折叠提示/加载触发器（靠近视口时自动展开） */
++.windowGap {
++  padding: 16px 8px;
++  font-size: 12px;
++  line-height: 18px;
++  text-align: center;
++  color: var(--dsw-alias-label-tertiary);
++  user-select: none;
++}
+diff --git a/src/components/messages/MessageList.module.css.d.ts b/src/components/messages/MessageList.module.css.d.ts
+index 56d206f..7948a24 100644
+--- a/src/components/messages/MessageList.module.css.d.ts
++++ b/src/components/messages/MessageList.module.css.d.ts
+@@ -2,6 +2,7 @@ declare const styles: {
+   readonly "container": string;
+   readonly "scroll": string;
+   readonly "column": string;
++  readonly "windowGap": string;
+ };
+ export = styles;
+ 
 diff --git a/src/components/messages/MessageList.tsx b/src/components/messages/MessageList.tsx
-index 6b8c0e9..01c4260 100644
+index 6b8c0e9..3f3e25a 100644
 --- a/src/components/messages/MessageList.tsx
 +++ b/src/components/messages/MessageList.tsx
-@@ -114,6 +114,22 @@ export const MessageList = ({
+@@ -33,6 +33,55 @@ import styles from './MessageList.module.css'
+ const STICKY_THRESHOLD = 40
+ const EMPTY_VERSIONS: MessageVersions = { ids: [], index: -1 }
+ 
++/**
++ * 消息列表窗口化（只影响 UI 渲染，不改 session.messages，请求上下文仍由 store 从完整消息推导）：
++ * - WINDOW_HEAD_ROUNDS：始终保留会话开头的轮数；
++ * - WINDOW_RECENT_ROUNDS：默认只渲染最近这么多轮；
++ * - WINDOW_STEP_ROUNDS：向上滚动到折叠边界时每次再展开的轮数。
++ * 一轮 = 一条用户提问 + 它的回答（按用户消息的下标切分）。
++ */
++const WINDOW_HEAD_ROUNDS = 2
++const WINDOW_RECENT_ROUNDS = 64
++const WINDOW_STEP_ROUNDS = 32
++
++/** 向上滚动时，折叠区顶边进入「视口上方 MARGIN ~ 视口下方 SLACK」这条带就自动展开 */
++const WINDOW_TRIGGER_MARGIN = 400
++const WINDOW_TRIGGER_SLACK = 160
++
++/** 窗口布局：turns 是每轮起点的用户消息下标 */
++type WindowLayout = { turns: number[]; headEnd: number; recentStart: number }
++
++const layoutWindow = (messages: Message[]): WindowLayout => {
++  const turns: number[] = []
++  for (let index = 0; index < messages.length; index += 1) {
++    if (messages[index].role === 'user') {
++      turns.push(index)
++    }
++  }
++  const headEnd =
++    turns.length > WINDOW_HEAD_ROUNDS ? turns[WINDOW_HEAD_ROUNDS] : messages.length
++  const recentStart =
++    turns.length > WINDOW_RECENT_ROUNDS ? turns[turns.length - WINDOW_RECENT_ROUNDS] : 0
++  return { turns, headEnd, recentStart }
++}
++
++/** 从当前窗口起点再往前扩 WINDOW_STEP_ROUNDS 轮；不会越过开头保留区 */
++const expandEarlier = (layout: WindowLayout, from: number): number => {
++  let position = -1
++  for (let index = 0; index < layout.turns.length; index += 1) {
++    if (layout.turns[index] <= from) {
++      position = index
++    } else {
++      break
++    }
++  }
++  if (position < 0) {
++    return layout.headEnd
++  }
++  const next = layout.turns[Math.max(0, position - WINDOW_STEP_ROUNDS)]
++  return Math.max(layout.headEnd, next)
++}
++
+ export const MessageList = ({
+   session,
+   streaming,
+@@ -49,6 +98,21 @@ export const MessageList = ({
+   const scrollTopRef = useRef(0)
+   const restoreScrollRef = useRef<{ messageId: string; top: number } | null>(null)
+   const messages = getVisibleMessages(session)
++  const layout = layoutWindow(messages)
++  const gapRef = useRef<HTMLDivElement>(null)
++  /** 展开前记录的滚动锚点：按 scrollHeight 的增量补偿 scrollTop */
++  const expandAnchorRef = useRef<{ top: number; height: number } | null>(null)
++  /** 用户主动展开到的起点；按 session.id 标记，切换会话时自动失效 */
++  const [expandedFrom, setExpandedFrom] = useState<{ sessionId: string; from: number } | null>(
++    null
++  )
++  const recentStart = Math.max(layout.recentStart, layout.headEnd)
++  const explicitFrom = expandedFrom?.sessionId === session.id ? expandedFrom.from : null
++  const tailStart =
++    explicitFrom === null
++      ? recentStart
++      : Math.min(recentStart, Math.max(layout.headEnd, explicitFrom))
++  const hasGap = tailStart > layout.headEnd
+   const [previousVersions, setPreviousVersions] = useState(() =>
+     buildMessageVersions(session, new Map())
+   )
+@@ -114,6 +178,22 @@ export const MessageList = ({
      [session.id, streaming]
    )
  
@@ -874,6 +982,164 @@ index 6b8c0e9..01c4260 100644
    // 跨移动端断点时切换滚动层，并保持输入框及当前阅读位置。
    useLayoutEffect(() => {
      const el = scrollRef.current
+@@ -139,38 +219,132 @@ export const MessageList = ({
+     return () => el.removeEventListener('scroll', onScroll)
+   }, [isMobile, scrollToBottom])
+ 
++  // 切换会话时丢掉上一个会话的展开状态（渲染时本就按 session.id 隔离，这里只是清理）
++  useEffect(() => {
++    setExpandedFrom((current) =>
++      current && current.sessionId !== session.id ? null : current
++    )
++  }, [session.id])
++
++  // 展开更早的消息：记下锚点，插入期间保持当前阅读位置不跳
++  const loadEarlier = () => {
++    const scroll = scrollRef.current
++    if (!scroll || !hasGap) {
++      return
++    }
++    const next = expandEarlier(layout, tailStart)
++    if (next >= tailStart) {
++      return
++    }
++    expandAnchorRef.current = { top: scroll.scrollTop, height: scroll.scrollHeight }
++    setExpandedFrom({ sessionId: session.id, from: next })
++  }
++  // 滚动回调里始终走最新的闭包，避免每次渲染都重建监听
++  const loadEarlierRef = useRef(loadEarlier)
++  loadEarlierRef.current = loadEarlier
++
++  // 向上滚动到最近窗口的上边界（折叠区贴近视口顶部）时，自动再展开一段更早的消息。
++  // 用 scroll 位置而不是 IntersectionObserver：展开后折叠区不在视口里，用户继续往上滚
++  // 重新到达边界才会加载下一段；不会在停住时把全部历史一次展开。
++  useEffect(() => {
++    const scroll = scrollRef.current
++    if (!scroll || !hasGap) {
++      return
++    }
++    let frame = 0
++    let lastTop = scroll.scrollTop
++    const onScroll = () => {
++      if (frame) {
++        return
++      }
++      frame = requestAnimationFrame(() => {
++        frame = 0
++        const el = scrollRef.current
++        const gap = gapRef.current
++        if (!el || !gap) {
++          return
++        }
++        const top = el.scrollTop
++        const scrolledUp = top < lastTop - 0.5
++        lastTop = top
++        if (!scrolledUp) {
++          return
++        }
++        const gapTop = gap.getBoundingClientRect().top - el.getBoundingClientRect().top
++        if (gapTop > -WINDOW_TRIGGER_MARGIN && gapTop <= WINDOW_TRIGGER_SLACK) {
++          loadEarlierRef.current()
++        }
++      })
++    }
++    scroll.addEventListener('scroll', onScroll, { passive: true })
++    return () => {
++      scroll.removeEventListener('scroll', onScroll)
++      if (frame) {
++        cancelAnimationFrame(frame)
++      }
++    }
++  }, [isMobile, hasGap, session.id])
++
++  // 展开后把新插入的高度补回 scrollTop：新内容插在折叠区（用户当前视口上方）之后，
++  // 补回高度等价于常见的「加载更早消息」——当前正在读的内容位置不变
++  useLayoutEffect(() => {
++    const anchor = expandAnchorRef.current
++    const scroll = scrollRef.current
++    expandAnchorRef.current = null
++    if (!anchor || !scroll) {
++      return
++    }
++    const added = scroll.scrollHeight - anchor.height
++    if (added > 0) {
++      scroll.scrollTop = anchor.top + added
++    }
++    scrollTopRef.current = scroll.scrollTop
++  })
++
+   const lastIndex = messages.length - 1
+   const uploadRetryId = getUploadRetryId(messages, streaming)
++  const renderMessage = (message: Message, index: number) =>
++    message.role === 'user' ? (
++      <UserMessage
++        key={message.id}
++        sessionId={session.id}
++        message={message}
++        retryUploadId={uploadRetryId}
++        isFirst={index === 0}
++        isLast={index === lastIndex || index === lastIndex - 1}
++        busy={streaming}
++        versions={versions.get(message.id) ?? EMPTY_VERSIONS}
++        onSelectVersion={selectVersion}
++      />
++    ) : (
++      <AssistantMessage
++        key={message.id}
++        sessionId={session.id}
++        message={message}
++        isLast={index === lastIndex}
++        streaming={streaming && index === lastIndex}
++        busy={streaming}
++        versions={versions.get(message.id) ?? EMPTY_VERSIONS}
++        onSelectVersion={selectVersion}
++      />
++    )
+   return (
+     <ScrollToBottomContext.Provider value={scrollToBottom}>
+       <div ref={isMobile ? undefined : scrollRef} className={styles.container}>
+         <div ref={isMobile ? scrollRef : undefined} className={styles.scroll}>
+           <div ref={contentRef} className={styles.column}>
+-            {messages.map((message, index) =>
+-              message.role === 'user' ? (
+-                <UserMessage
+-                  key={message.id}
+-                  sessionId={session.id}
+-                  message={message}
+-                  retryUploadId={uploadRetryId}
+-                  isFirst={index === 0}
+-                  isLast={index === lastIndex || index === lastIndex - 1}
+-                  busy={streaming}
+-                  versions={versions.get(message.id) ?? EMPTY_VERSIONS}
+-                  onSelectVersion={selectVersion}
+-                />
+-              ) : (
+-                <AssistantMessage
+-                  key={message.id}
+-                  sessionId={session.id}
+-                  message={message}
+-                  isLast={index === lastIndex}
+-                  streaming={streaming && index === lastIndex}
+-                  busy={streaming}
+-                  versions={versions.get(message.id) ?? EMPTY_VERSIONS}
+-                  onSelectVersion={selectVersion}
+-                />
+-              )
++            {hasGap ? (
++              <>
++                {messages.slice(0, layout.headEnd).map(renderMessage)}
++                <div ref={gapRef} className={styles.windowGap}>
++                  中间还有 {tailStart - layout.headEnd} 条更早的消息，向上滑动自动加载
++                </div>
++                {messages
++                  .slice(tailStart)
++                  .map((message, offset) => renderMessage(message, tailStart + offset))}
++              </>
++            ) : (
++              messages.map(renderMessage)
+             )}
+           </div>
+         </div>
 diff --git a/src/components/messages/UserMessage.module.css b/src/components/messages/UserMessage.module.css
 index bad5dcc..4aa199c 100644
 --- a/src/components/messages/UserMessage.module.css

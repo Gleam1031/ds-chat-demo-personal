@@ -104,6 +104,20 @@ rspack build (chat-demo) → dist/ → 拷到 deepseek-shell/dist
 | IndexedDB | `chat-demo-wallpapers`（v1） | `wallpapers`：key = `launch`/`home`/`chat`，value = `{ blob }` |
 | 服务端 | Files API `file_id` | 附件上传一次后长期复用，会话里只存 id |
 
+### 2.4 消息列表窗口化
+
+`chat-demo/src/components/messages/MessageList.tsx`（经 `patches/0001`）只渲染「开头保留区 + 最近窗口 + 折叠提示」：
+
+| 常量 | 默认值 | 含义 |
+|---|---|---|
+| `WINDOW_HEAD_ROUNDS` | 2 | 始终渲染的会话开头轮数 |
+| `WINDOW_RECENT_ROUNDS` | 64 | 默认渲染的最近轮数 |
+| `WINDOW_STEP_ROUNDS` | 32 | 向上滚动到折叠边界时每次再展开的轮数 |
+
+一轮 = 一条用户提问 + 它的回答（按用户消息下标切分，只数用户消息）。中间历史以一条 `.windowGap` 提示占位，不进入消息 DOM；用户向上滚动、折叠提示顶边进入「视口上方 400px ~ 视口下方 160px」的带时自动展开一段，并用 `scrollHeight` 增量补回 `scrollTop` 保持阅读位置。展开状态按 `session.id` 隔离，切换会话即回到默认窗口；最后一段展开完（`tailStart <= headEnd`）后折叠提示消失，列表与开头合并。
+
+**窗口化只影响 UI**：`session.messages` 不改，`getVisibleMessages(session)` 仍供 store 的发送 / 重新生成 / 编辑 / 续写 / 重试 / 压缩上下文使用，控制台统计也从完整路径计算，所以请求上下文始终是完整历史。
+
 ---
 
 ## 三、端口
@@ -300,3 +314,4 @@ TTS 服务端会过滤代码块、表格、引用标记与长公式；同一消�
 | 5 | 补丁必须保持 **LF 行尾**（仓库已加 `.gitattributes`），否则 Windows 下 `git apply` 会整片失败 |
 | 7 | 无自有后端：所有 Key 校验、限流、计费都由 `api.deepseek.com` 侧承担 |
 | 8 | **样式重算成本**：`.frame` 是整棵 UI 的挂载点，长会话有 1.5 万+ 元素。锚在 `.frame` 上的 `:has()` 选择器、以及写在 `.frame` 上的 CSS 自定义属性，都会让整棵子树重算样式——实测每次按键 +110~160ms、弹键盘 +899ms。壳层因此改用「class + `dsh:drawer` 事件」，视口尺寸改用内联 `height/top`。新增壳层样式时**不要**在 `.frame` 上写自定义属性，也不要用 `:has()` 锚它 |
+| 9 | **消息列表窗口化**：默认只渲染会话开头 2 轮 + 最近 64 轮，向上滚动按 32 轮/块展开。请求上下文、控制台统计、压缩上下文始终从完整 `getVisibleMessages(session)` 计算，**不要**从渲染后的消息切片推上下文 |
