@@ -878,7 +878,7 @@ index 56d206f..7948a24 100644
  export = styles;
  
 diff --git a/src/components/messages/MessageList.tsx b/src/components/messages/MessageList.tsx
-index 6b8c0e9..3f3e25a 100644
+index 6b8c0e9..430eab9 100644
 --- a/src/components/messages/MessageList.tsx
 +++ b/src/components/messages/MessageList.tsx
 @@ -33,6 +33,55 @@ import styles from './MessageList.module.css'
@@ -982,7 +982,7 @@ index 6b8c0e9..3f3e25a 100644
    // 跨移动端断点时切换滚动层，并保持输入框及当前阅读位置。
    useLayoutEffect(() => {
      const el = scrollRef.current
-@@ -139,38 +219,132 @@ export const MessageList = ({
+@@ -139,38 +219,134 @@ export const MessageList = ({
      return () => el.removeEventListener('scroll', onScroll)
    }, [isMobile, scrollToBottom])
  
@@ -1073,7 +1073,7 @@ index 6b8c0e9..3f3e25a 100644
 +  const renderMessage = (message: Message, index: number) =>
 +    message.role === 'user' ? (
 +      <UserMessage
-+        key={message.id}
++        key={`${session.id}:${message.id}`}
 +        sessionId={session.id}
 +        message={message}
 +        retryUploadId={uploadRetryId}
@@ -1085,7 +1085,9 @@ index 6b8c0e9..3f3e25a 100644
 +      />
 +    ) : (
 +      <AssistantMessage
-+        key={message.id}
++        // 历史导入的消息 id 是 1、2…，不同会话会撞 key；带上 session.id 才能保证切换会话时
++        // 消息组件（含思考链折叠状态）重新挂载，回到默认折叠
++        key={`${session.id}:${message.id}`}
 +        sessionId={session.id}
 +        message={message}
 +        isLast={index === lastIndex}
@@ -1140,6 +1142,179 @@ index 6b8c0e9..3f3e25a 100644
              )}
            </div>
          </div>
+diff --git a/src/components/messages/ReplyArea.tsx b/src/components/messages/ReplyArea.tsx
+index c87f36c..d381052 100644
+--- a/src/components/messages/ReplyArea.tsx
++++ b/src/components/messages/ReplyArea.tsx
+@@ -1,6 +1,14 @@
+ import { useTranslate } from '../../i18n/index.js'
+ import clsx from 'clsx'
+-import { memo, useEffect, useState, type ReactNode } from 'react'
++import {
++  memo,
++  useEffect,
++  useRef,
++  useState,
++  type MouseEvent,
++  type PointerEvent,
++  type ReactNode,
++} from 'react'
+ import {
+   IconBrowseOutline16,
+   IconBrowseWarningOutline16,
+@@ -48,10 +56,25 @@ const useTicker = (active: boolean, interval: number) => {
+   return tick
+ }
+ 
++/** 按住超过这么久抬起不算单击（长按选字/复制菜单） */
++const LONG_PRESS_MS = 450
++/** 手指/鼠标按下后移动超过这么多像素视为拖选或滚动，不算单击 */
++const CLICK_MOVE_TOLERANCE = 10
++/** 点这些元素时保持原有行为（复制按钮、链接、搜索行等），不切换折叠 */
++const INTERACTIVE_SELECTOR =
++  'a, button, input, textarea, select, summary, [contenteditable="true"], [data-no-collapse]'
++
++const hasTextSelection = () => {
++  const selection = window.getSelection()
++  return !!selection && !selection.isCollapsed && selection.toString().trim() !== ''
++}
++
+ /**
+  * 思考与工具步骤的时间线：
+  * 开启深度思考时带可折叠的标题（正在思考 / 正在搜索 / 正在浏览网页 / 已思考（用时 N 秒））；
+  * 未开启时只有工具步骤（如普通搜索的「已阅读 N 个网页」）。
++ * 历史会话里的思考链默认折叠（只有正在生成的这条默认展开）；单击链的任意位置切换折叠，
++ * 但长按选字复制、拖动选区、点击链接/按钮/搜索行不会误触折叠。
+  */
+ export const ReplyArea = memo(function ReplyArea({
+   message,
+@@ -65,7 +88,15 @@ export const ReplyArea = memo(function ReplyArea({
+   hasResponse: boolean
+ }) {
+   useTranslate()
+-  const [open, setOpen] = useState(true)
++  // 历史（非流式）消息挂载时默认折叠；正在生成的这条默认展开
++  const [open, setOpen] = useState(streaming)
++  const pressRef = useRef<{
++    x: number
++    y: number
++    at: number
++    hadSelection: boolean
++  } | null>(null)
++  const skipClickRef = useRef(false)
+   const titleActive = streaming && !hasResponse
+   useTicker(titleActive, 1000)
+   if (view.steps.length === 0 && !(message.thinking && streaming)) {
+@@ -75,10 +106,74 @@ export const ReplyArea = memo(function ReplyArea({
+   const thinking = message.thinking ?? view.steps.some((step) => step.type === 'thinking')
+   const title = thinking ? getAreaTitle(view, streaming, Date.now(), hasResponse) : null
+   const stopped = !streaming && !hasResponse
++
++  const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
++    skipClickRef.current = false
++    pressRef.current = {
++      x: event.clientX,
++      y: event.clientY,
++      at: Date.now(),
++      hadSelection: hasTextSelection(),
++    }
++  }
++  const onPointerMove = (event: PointerEvent<HTMLDivElement>) => {
++    const press = pressRef.current
++    if (!press) {
++      return
++    }
++    if (Math.hypot(event.clientX - press.x, event.clientY - press.y) > CLICK_MOVE_TOLERANCE) {
++      skipClickRef.current = true
++    }
++  }
++  const onPointerUp = () => {
++    const press = pressRef.current
++    pressRef.current = null
++    if (!press) {
++      return
++    }
++    if (Date.now() - press.at >= LONG_PRESS_MS || press.hadSelection) {
++      skipClickRef.current = true
++    }
++  }
++  const onPointerCancel = () => {
++    // 长按选字或开始滚动时浏览器会接管手势并触发 pointercancel，这次不算单击
++    pressRef.current = null
++    skipClickRef.current = true
++  }
++  const onContextMenu = () => {
++    // 长按文字弹出复制/全选菜单：不要把这次长按当成折叠点击
++    skipClickRef.current = true
++  }
++  const onClick = (event: MouseEvent<HTMLDivElement>) => {
++    if (!title) {
++      return
++    }
++    if (skipClickRef.current) {
++      skipClickRef.current = false
++      return
++    }
++    if (hasTextSelection()) {
++      return
++    }
++    const target = event.target
++    if (target instanceof Element && target.closest(INTERACTIVE_SELECTOR)) {
++      return
++    }
++    setOpen((value) => !value)
++  }
++
+   return (
+-    <div className={styles.area}>
++    <div
++      className={styles.area}
++      onClick={onClick}
++      onPointerDown={onPointerDown}
++      onPointerMove={onPointerMove}
++      onPointerUp={onPointerUp}
++      onPointerCancel={onPointerCancel}
++      onContextMenu={onContextMenu}
++    >
+       {title ? (
+-        <div className={styles.title} onClick={() => setOpen((value) => !value)}>
++        <div className={styles.title}>
+           <span className={clsx(styles.titleIcon, stopped && styles.stoppedIcon)}>
+             <IconThinkOutline16 />
+           </span>
+@@ -250,7 +345,15 @@ const SearchRow = ({
+         clickable && styles.clickable,
+         entry === panelEntry && styles.active
+       )}
+-      onClick={clickable ? () => toggleSearchPanel(panelEntry, step.results) : undefined}
++      onClick={
++        clickable
++          ? (event) => {
++              // 打开搜索结果面板是这条工具行自己的动作，不连带折叠整个思考链
++              event.stopPropagation()
++              toggleSearchPanel(panelEntry, step.results)
++            }
++          : undefined
++      }
+     >
+       <span className={styles.rowIcon}>
+         {failed ? <IconSearchWarningOutline16 /> : <IconSearchOutline16 />}
+@@ -326,12 +429,13 @@ const OpenRow = ({
+           {count > 5 ? (
+             <span
+               className={styles.chip}
+-              onClick={() =>
++              onClick={(event) => {
++                event.stopPropagation()
+                 toggleSearchPanel(
+                   panelEntry,
+                   sources.filter((source) => step.pages.some((page) => page.url === source.url))
+                 )
+-              }
++              }}
+             >
+               {t('toolOpenViewAll')}
+             </span>
 diff --git a/src/components/messages/UserMessage.module.css b/src/components/messages/UserMessage.module.css
 index bad5dcc..4aa199c 100644
 --- a/src/components/messages/UserMessage.module.css

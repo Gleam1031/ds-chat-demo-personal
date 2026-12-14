@@ -118,6 +118,16 @@ rspack build (chat-demo) → dist/ → 拷到 deepseek-shell/dist
 
 **窗口化只影响 UI**：`session.messages` 不改，`getVisibleMessages(session)` 仍供 store 的发送 / 重新生成 / 编辑 / 续写 / 重试 / 压缩上下文使用，控制台统计也从完整路径计算，所以请求上下文始终是完整历史。
 
+### 2.5 思考链折叠（v1.0.8）
+
+`chat-demo/src/components/messages/ReplyArea.tsx`（经 `patches/0001`）：
+
+- 历史消息（`streaming === false`）挂载时**默认折叠**；正在生成的这一条默认展开（`useState(streaming)`）。
+- 消息 key 带 `session.id`（`${session.id}:${message.id}`）：历史导入的消息 id 是 `1、2…`，不同会话会撞 key，带上会话 id 才能保证切换会话时消息组件重新挂载、思考链回到折叠状态。
+- **单击思考链任意位置**（标题或内容）切换折叠；以下情况不触发：
+  - 长按 ≥ 450ms 抬起（`LONG_PRESS_MS`）、按下后移动超过 10px（拖选/滚动）、`pointercancel`、`contextmenu`（长按复制/全选菜单）、按下时已有文字选区；
+  - 点击链接、按钮（代码块复制、mermaid 切换）、输入框、搜索行等交互元素（`INTERACTIVE_SELECTOR`；搜索行与「查看全部」自身 `stopPropagation`）。
+
 ---
 
 ## 三、端口
