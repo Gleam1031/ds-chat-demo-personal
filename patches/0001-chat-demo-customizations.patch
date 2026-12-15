@@ -1613,7 +1613,7 @@ index 0000000..0a65d70
 +  )
 +}
 diff --git a/src/components/settings/Settings.module.css b/src/components/settings/Settings.module.css
-index f54e437..f8fb8c6 100644
+index f54e437..45ed31b 100644
 --- a/src/components/settings/Settings.module.css
 +++ b/src/components/settings/Settings.module.css
 @@ -152,22 +152,22 @@
@@ -1644,7 +1644,7 @@ index f54e437..f8fb8c6 100644
    border: 1px solid var(--dsw-alias-border-l2);
    border-radius: 12px;
    background-color: transparent;
-@@ -440,3 +440,432 @@
+@@ -440,3 +440,434 @@
      max-width: 100%;
    }
  }
@@ -1652,6 +1652,7 @@ index f54e437..f8fb8c6 100644
 +/* 个性化入口：整行可点，进入个性化子页面 */
 +.personalizationEntry {
 +  display: flex;
++  flex-shrink: 0;
 +  align-items: center;
 +  gap: 8px;
 +  box-sizing: border-box;
@@ -1680,6 +1681,7 @@ index f54e437..f8fb8c6 100644
 +/* 带开关的子页面入口（UI 美化）：文字区进子页，开关只切换，箭头也能进 */
 +.subPageEntry {
 +  display: flex;
++  flex-shrink: 0;
 +  align-items: center;
 +  gap: 8px;
 +  box-sizing: border-box;
@@ -2326,10 +2328,10 @@ index a74b591..c49b593 100644
          />
 diff --git a/src/components/settings/UiBeautyPanel.tsx b/src/components/settings/UiBeautyPanel.tsx
 new file mode 100644
-index 0000000..2bdaccf
+index 0000000..60d75cd
 --- /dev/null
 +++ b/src/components/settings/UiBeautyPanel.tsx
-@@ -0,0 +1,196 @@
+@@ -0,0 +1,190 @@
 +import { useRef } from 'react'
 +import { useTranslate } from '../../i18n/index.js'
 +import {
@@ -2367,13 +2369,13 @@ index 0000000..2bdaccf
 + * UI 美化页：设置弹窗内的子页面（位置在「个性化」之上）。
 + * **总开关不在这里**——它在通用设置那一行「UI 美化」上（`useWallpapers.master`，原来的壁纸总开关）；
 + * 本页只负责四个子项：①主页背景 ②启动背景 ③会话背景 ④透明聊天框（毛玻璃输入框与用户气泡）。
-+ * 总开关关闭时本页只显示一行提示。全部立即生效，不走「保存修改设置」。
++ * 无论总开关开或关，本页都显示同一套完整设置（不再有「关闭时只显示一行提示」的独立页面）；
++ * 全部立即生效，不走「保存修改设置」。
 + */
 +export const UiBeautyPanel = ({ onBack }: { onBack: () => void }) => {
 +  const t = useTranslate()
 +  const glassOn = useSettings((state) => state.glassOn)
 +  const glassOpacity = useSettings((state) => state.glassOpacity)
-+  const master = useWallpapers((state) => state.master)
 +  const items = useWallpapers((state) => state.items)
 +  const fileRefs = useRef<Partial<Record<WallpaperKind, HTMLInputElement | null>>>({})
 +
@@ -2405,123 +2407,117 @@ index 0000000..2bdaccf
 +      </button>
 +
 +      <section className={styles.personalizationSection}>
-+        {master ? (
-+          <>
-+            {WALLPAPER_KINDS.map((kind) => {
-+              const item = items[kind]
-+              const meta = item.meta
-+              return (
-+                <div key={kind} className={styles.wallpaperGroup}>
-+                  <div className={styles.wallpaperRow}>
-+                    <div className={styles.wallpaperInfo}>
-+                      <div className={styles.wallpaperLabel}>{t(WALLPAPER_LABEL_KEYS[kind])}</div>
-+                      <div className={styles.wallpaperMeta} title={meta?.name ?? ''}>
-+                        {meta ? meta.name : t('personalizationWallpaperNone')}
-+                      </div>
-+                    </div>
-+                    <Switch
-+                      checked={item.on}
-+                      label={t(WALLPAPER_LABEL_KEYS[kind])}
-+                      onChange={(on) => setWallpaperOn(kind, on)}
-+                    />
-+                    <Button
-+                      variant="outlined"
-+                      size="s"
-+                      onClick={() => fileRefs.current[kind]?.click()}
-+                    >
-+                      {meta ? t('personalizationWallpaperReplace') : t('personalizationWallpaperPick')}
-+                    </Button>
-+                    {meta ? (
-+                      <button
-+                        type="button"
-+                        className={styles.wallpaperClear}
-+                        onClick={() => clear(kind)}
-+                      >
-+                        {t('personalizationWallpaperClear')}
-+                      </button>
-+                    ) : null}
-+                    <input
-+                      ref={(node) => {
-+                        fileRefs.current[kind] = node
-+                      }}
-+                      type="file"
-+                      hidden
-+                      accept={WALLPAPER_ACCEPT[kind]}
-+                      onChange={(event) => {
-+                        const file = event.target.files?.[0]
-+                        event.target.value = ''
-+                        if (file) {
-+                          pickWallpaper(kind, file)
-+                        }
-+                      }}
-+                    />
-+                  </div>
-+                  <div className={styles.wallpaperOpacity}>
-+                    <span className={styles.wallpaperOpacityLabel}>
-+                      {t('personalizationWallpaperOpacity')}
-+                    </span>
-+                    <input
-+                      type="range"
-+                      className={styles.wallpaperOpacitySlider}
-+                      min={0}
-+                      max={100}
-+                      step={5}
-+                      value={item.opacity}
-+                      disabled={!meta}
-+                      aria-label={t('personalizationWallpaperOpacity')}
-+                      onChange={(event) => setWallpaperOpacity(kind, Number(event.target.value))}
-+                    />
-+                    <span className={styles.wallpaperOpacityValue}>{item.opacity}%</span>
-+                  </div>
-+                </div>
-+              )
-+            })}
-+
-+            {/* 第四个子开关：透明聊天框（毛玻璃输入框与用户气泡） */}
-+            <div className={styles.uiBeautyItem}>
++        {WALLPAPER_KINDS.map((kind) => {
++          const item = items[kind]
++          const meta = item.meta
++          return (
++            <div key={kind} className={styles.wallpaperGroup}>
 +              <div className={styles.wallpaperRow}>
 +                <div className={styles.wallpaperInfo}>
-+                  <div className={styles.wallpaperLabel}>{t('personalizationGlass')}</div>
-+                  <div className={styles.wallpaperMeta}>
-+                    {t('uiBeautyGlassMeta')}
++                  <div className={styles.wallpaperLabel}>{t(WALLPAPER_LABEL_KEYS[kind])}</div>
++                  <div className={styles.wallpaperMeta} title={meta?.name ?? ''}>
++                    {meta ? meta.name : t('personalizationWallpaperNone')}
 +                  </div>
 +                </div>
 +                <Switch
-+                  checked={glassOn}
-+                  label={t('personalizationGlass')}
-+                  onChange={setGlassOn}
++                  checked={item.on}
++                  label={t(WALLPAPER_LABEL_KEYS[kind])}
++                  onChange={(on) => setWallpaperOn(kind, on)}
++                />
++                <Button
++                  variant="outlined"
++                  size="s"
++                  onClick={() => fileRefs.current[kind]?.click()}
++                >
++                  {meta ? t('personalizationWallpaperReplace') : t('personalizationWallpaperPick')}
++                </Button>
++                {meta ? (
++                  <button
++                    type="button"
++                    className={styles.wallpaperClear}
++                    onClick={() => clear(kind)}
++                  >
++                    {t('personalizationWallpaperClear')}
++                  </button>
++                ) : null}
++                <input
++                  ref={(node) => {
++                    fileRefs.current[kind] = node
++                  }}
++                  type="file"
++                  hidden
++                  accept={WALLPAPER_ACCEPT[kind]}
++                  onChange={(event) => {
++                    const file = event.target.files?.[0]
++                    event.target.value = ''
++                    if (file) {
++                      pickWallpaper(kind, file)
++                    }
++                  }}
 +                />
 +              </div>
-+              {glassOn ? (
-+                <>
-+                  <div className={styles.wallpaperOpacity}>
-+                    <span className={styles.wallpaperOpacityLabel}>
-+                      {t('personalizationGlassOpacity')}
-+                    </span>
-+                    <input
-+                      type="range"
-+                      className={styles.wallpaperOpacitySlider}
-+                      min={GLASS_OPACITY_MIN}
-+                      max={GLASS_OPACITY_MAX}
-+                      step={5}
-+                      value={glassOpacity}
-+                      aria-label={t('personalizationGlassOpacity')}
-+                      onChange={(event) => setGlassOpacity(Number(event.target.value))}
-+                    />
-+                    <span className={styles.wallpaperOpacityValue}>{glassOpacity}%</span>
-+                  </div>
-+                  <div className={styles.personalizationHint}>{t('personalizationGlassHint')}</div>
-+                </>
-+              ) : (
-+                <div className={styles.personalizationHint}>{t('personalizationGlassOffHint')}</div>
-+              )}
++              <div className={styles.wallpaperOpacity}>
++                <span className={styles.wallpaperOpacityLabel}>
++                  {t('personalizationWallpaperOpacity')}
++                </span>
++                <input
++                  type="range"
++                  className={styles.wallpaperOpacitySlider}
++                  min={0}
++                  max={100}
++                  step={5}
++                  value={item.opacity}
++                  disabled={!meta}
++                  aria-label={t('personalizationWallpaperOpacity')}
++                  onChange={(event) => setWallpaperOpacity(kind, Number(event.target.value))}
++                />
++                <span className={styles.wallpaperOpacityValue}>{item.opacity}%</span>
++              </div>
 +            </div>
++          )
++        })}
 +
-+            <div className={styles.personalizationHint}>{t('personalizationWallpaperHint')}</div>
-+          </>
-+        ) : (
-+          <div className={styles.personalizationHint}>{t('uiBeautyMasterOffHint')}</div>
-+        )}
++        {/* 第四个子开关：透明聊天框（毛玻璃输入框与用户气泡） */}
++        <div className={styles.uiBeautyItem}>
++          <div className={styles.wallpaperRow}>
++            <div className={styles.wallpaperInfo}>
++              <div className={styles.wallpaperLabel}>{t('personalizationGlass')}</div>
++              <div className={styles.wallpaperMeta}>
++                {t('uiBeautyGlassMeta')}
++              </div>
++            </div>
++            <Switch
++              checked={glassOn}
++              label={t('personalizationGlass')}
++              onChange={setGlassOn}
++            />
++          </div>
++          {glassOn ? (
++            <>
++              <div className={styles.wallpaperOpacity}>
++                <span className={styles.wallpaperOpacityLabel}>
++                  {t('personalizationGlassOpacity')}
++                </span>
++                <input
++                  type="range"
++                  className={styles.wallpaperOpacitySlider}
++                  min={GLASS_OPACITY_MIN}
++                  max={GLASS_OPACITY_MAX}
++                  step={5}
++                  value={glassOpacity}
++                  aria-label={t('personalizationGlassOpacity')}
++                  onChange={(event) => setGlassOpacity(Number(event.target.value))}
++                />
++                <span className={styles.wallpaperOpacityValue}>{glassOpacity}%</span>
++              </div>
++              <div className={styles.personalizationHint}>{t('personalizationGlassHint')}</div>
++            </>
++          ) : (
++            <div className={styles.personalizationHint}>{t('personalizationGlassOffHint')}</div>
++          )}
++        </div>
++
++        <div className={styles.personalizationHint}>{t('personalizationWallpaperHint')}</div>
 +      </section>
 +    </div>
 +  )
