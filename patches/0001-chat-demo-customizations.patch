@@ -2098,7 +2098,7 @@ index 860646a..027e11f 100644
  
 +
 diff --git a/src/components/settings/SettingsDialog.tsx b/src/components/settings/SettingsDialog.tsx
-index a74b591..72a5b08 100644
+index a74b591..c49b593 100644
 --- a/src/components/settings/SettingsDialog.tsx
 +++ b/src/components/settings/SettingsDialog.tsx
 @@ -1,6 +1,7 @@
@@ -2171,12 +2171,11 @@ index a74b591..72a5b08 100644
          <div role="tablist" className={styles.navigation}>
            {sections.map((item) => (
              <button
-@@ -99,7 +123,10 @@ const SettingsContent = () => {
-               <ThemeSetting />
+@@ -100,6 +124,9 @@ const SettingsContent = () => {
                <LocaleSetting />
                <TtsVoiceSetting />
-+              <ContentGuardSetting />
                <LocationSetting />
++              <ContentGuardSetting />
 +              <UiBeautySetting onOpen={() => setSubPage('ui-beauty')} />
 +              <PersonalizationSetting onOpen={() => setSubPage('personalization')} />
              </>
