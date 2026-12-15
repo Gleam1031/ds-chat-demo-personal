@@ -1613,10 +1613,22 @@ index 0000000..0a65d70
 +  )
 +}
 diff --git a/src/components/settings/Settings.module.css b/src/components/settings/Settings.module.css
-index f54e437..45ed31b 100644
+index f54e437..2b77d57 100644
 --- a/src/components/settings/Settings.module.css
 +++ b/src/components/settings/Settings.module.css
-@@ -152,22 +152,22 @@
+@@ -84,6 +84,11 @@
+   }
+ }
+ 
++/* 思政模式去掉说明文字后只剩一行，但为了和「UI 美化」「个性化」两行等高，仍保留 68px */
++.contentGuardCell {
++  min-height: 68px;
++}
++
+ .row {
+   display: flex;
+   align-items: center;
+@@ -152,22 +157,22 @@
  }
  
  .themeOptions {
@@ -1644,7 +1656,7 @@ index f54e437..45ed31b 100644
    border: 1px solid var(--dsw-alias-border-l2);
    border-radius: 12px;
    background-color: transparent;
-@@ -440,3 +440,434 @@
+@@ -440,3 +445,434 @@
      max-width: 100%;
    }
  }
@@ -2080,10 +2092,16 @@ index f54e437..45ed31b 100644
 +  font-variant-numeric: tabular-nums;
 +}
 diff --git a/src/components/settings/Settings.module.css.d.ts b/src/components/settings/Settings.module.css.d.ts
-index 860646a..027e11f 100644
+index 860646a..02044b5 100644
 --- a/src/components/settings/Settings.module.css.d.ts
 +++ b/src/components/settings/Settings.module.css.d.ts
-@@ -33,6 +33,43 @@ declare const styles: {
+@@ -28,11 +28,49 @@ declare const styles: {
+   readonly "divider": string;
+   readonly "confirm": string;
+   readonly "cellButton": string;
++  readonly "contentGuardCell": string;
+   readonly "mobileConfirm": string;
+   readonly "importConfirm": string;
    readonly "importConfirmText": string;
    readonly "deleteConfirm": string;
    readonly "deleteActions": string;
@@ -2128,7 +2146,7 @@ index 860646a..027e11f 100644
  
 +
 diff --git a/src/components/settings/SettingsDialog.tsx b/src/components/settings/SettingsDialog.tsx
-index a74b591..c49b593 100644
+index a74b591..b40866b 100644
 --- a/src/components/settings/SettingsDialog.tsx
 +++ b/src/components/settings/SettingsDialog.tsx
 @@ -1,6 +1,7 @@
@@ -2220,7 +2238,7 @@ index a74b591..c49b593 100644
        </Modal>
        {historyImport.file ? <ImportConfirm historyImport={historyImport} /> : null}
        {historyDelete.opened ? <DeleteAllConfirm historyDelete={historyDelete} /> : null}
-@@ -269,6 +298,94 @@ const LocationSetting = () => {
+@@ -269,6 +298,84 @@ const LocationSetting = () => {
    )
  }
  
@@ -2257,10 +2275,8 @@ index a74b591..c49b593 100644
 +  return (
 +    <SettingCell
 +      label={t('settingsContentGuard')}
-+      description={t(
-+        politicalMode ? 'settingsContentGuardStandardHint' : 'settingsContentGuardStrictHint'
-+      )}
 +      status={null}
++      className={styles.contentGuardCell}
 +      action={
 +        <Switch
 +          checked={politicalMode}
@@ -2288,14 +2304,6 @@ index a74b591..c49b593 100644
 +        </div>
 +      </button>
 +      <Switch checked={master} label={t('settingsUiBeauty')} onChange={setWallpaperMaster} />
-+      <button
-+        type="button"
-+        className={styles.subPageEntryArrow}
-+        aria-label={t('settingsUiBeauty')}
-+        onClick={onOpen}
-+      >
-+        <IconChevronRightOutline14 />
-+      </button>
 +    </div>
 +  )
 +}
@@ -2315,7 +2323,7 @@ index a74b591..c49b593 100644
  const LocaleSetting = () => {
    const t = useTranslate()
    const locale = useSettings((state) => state.locale)
-@@ -304,8 +421,9 @@ const TtsVoiceSetting = () => {
+@@ -304,8 +411,9 @@ const TtsVoiceSetting = () => {
            ariaLabel={t('settingsTtsVoice')}
            value={ttsVoice}
            options={[
