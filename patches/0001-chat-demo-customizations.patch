@@ -3569,7 +3569,7 @@ index 0000000..de63d26
 +  )
 +}
 diff --git a/src/i18n/en.ts b/src/i18n/en.ts
-index 2d49027..041499c 100644
+index 2d49027..4240129 100644
 --- a/src/i18n/en.ts
 +++ b/src/i18n/en.ts
 @@ -6,6 +6,16 @@ export const en = {
@@ -3589,17 +3589,15 @@ index 2d49027..041499c 100644
    untitledChat: 'New chat',
    sessionLoading: 'Loading chats...',
    sessionListLoadFailed: 'Unable to load the chat list. Please try again.',
-@@ -97,6 +107,50 @@ export const en = {
+@@ -97,6 +107,48 @@ export const en = {
    settingsLocationProvince: 'Select province/region',
    settingsLocationCity: 'Select city',
    settingsLocationRegion: 'Select country or region',
 +  settingsUiBeauty: 'UI styling',
 +  settingsUiBeautyHint: 'Wallpapers and the transparent chat box',
 +  settingsContentGuard: 'Political-study mode',
-+  settingsContentGuardStandardHint:
-+    'On: platform default check; partial output is kept when blocked — suited to discussing politics or political-study coursework',
-+  settingsContentGuardStrictHint:
-+    'Off: maximum screening; blocked replies are hidden entirely (stricter, may misfire on coursework questions)',
++  settingsContentGuardStandardHint: 'Default screening, keeps output',
++  settingsContentGuardStrictHint: 'Strict screening, hides output',
 +  replyTruncated: 'This reply was cut off by the safety system. The text above is what had been generated.',
 +  settingsPersonalization: 'Personalization',
 +  settingsPersonalizationHint: 'System prompt and thinking intensity',
@@ -3640,7 +3638,7 @@ index 2d49027..041499c 100644
    settingDialogAsideGeneralOptionLabel: 'General',
    settingDialogAsideDataOptionLabel: 'Data',
    avatarMenuSettingsDialogThemeItemLabel: 'Theme',
-@@ -144,6 +198,7 @@ export const en = {
+@@ -144,6 +196,7 @@ export const en = {
    deactivatedSearchTooltip: 'Search the web when necessary',
    search: 'Search',
    uploadFile: 'Upload files',
@@ -3648,7 +3646,7 @@ index 2d49027..041499c 100644
    chatInputStopButtonTooltip: 'Stop',
    uploadMaxMBSize: 'File exceeds the size limit ({size} MB). Please adjust and try again.',
    uploadMaxFiles: 'You can upload up to {count} files',
-@@ -178,4 +233,28 @@ export const en = {
+@@ -178,4 +231,28 @@ export const en = {
    latestReminderLanguage: 'English',
    settingsLocaleZhCN: 'Simplified Chinese',
    settingsLocaleEnUS: 'English',
@@ -3678,7 +3676,7 @@ index 2d49027..041499c 100644
 +  consoleCompressFailed: 'Compression failed. Please try again later.',
  } satisfies Record<keyof typeof zh, string>
 diff --git a/src/i18n/zh.ts b/src/i18n/zh.ts
-index d99f058..cfc4288 100644
+index d99f058..7307b5b 100644
 --- a/src/i18n/zh.ts
 +++ b/src/i18n/zh.ts
 @@ -4,6 +4,15 @@ export const zh = {
@@ -3704,8 +3702,8 @@ index d99f058..cfc4288 100644
 +  settingsUiBeauty: 'UI 美化',
 +  settingsUiBeautyHint: '壁纸与透明聊天框',
 +  settingsContentGuard: '思政模式',
-+  settingsContentGuardStandardHint: '开启：平台默认强度检查，被拒时保留已输出内容，适合讨论政治、思政作业与观点整理',
-+  settingsContentGuardStrictHint: '关闭：按最高强度审核，被拒时隐藏全部已输出内容（更严格，可能误伤作业类提问）',
++  settingsContentGuardStandardHint: '默认审核，保留输出',
++  settingsContentGuardStrictHint: '严格审核，隐藏输出',
 +  replyTruncated: '此回复在生成过程中被安全机制截断，以上是已输出的部分内容。',
 +  settingsPersonalization: '个性化',
 +  settingsPersonalizationHint: '系统提示词与思考强度',
