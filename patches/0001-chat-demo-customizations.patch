@@ -1613,9 +1613,37 @@ index 0000000..0a65d70
 +  )
 +}
 diff --git a/src/components/settings/Settings.module.css b/src/components/settings/Settings.module.css
-index f54e437..3e11564 100644
+index f54e437..f8fb8c6 100644
 --- a/src/components/settings/Settings.module.css
 +++ b/src/components/settings/Settings.module.css
+@@ -152,22 +152,22 @@
+ }
+ 
+ .themeOptions {
+-  display: flex;
+-  flex-wrap: wrap;
++  display: grid;
++  grid-template-columns: repeat(3, minmax(0, 1fr));
+   gap: 12px;
+   margin: 8px 0 10px;
+ }
+ 
+ .themeOption {
+   display: inline-flex;
+-  flex: 1;
+   flex-direction: column;
+   align-items: center;
+   justify-content: space-between;
+   box-sizing: border-box;
+-  min-width: 128px;
++  width: 100%;
++  min-width: 0;
+   height: 82px;
+-  padding: 21px 32px;
++  padding: 21px 6px;
+   border: 1px solid var(--dsw-alias-border-l2);
+   border-radius: 12px;
+   background-color: transparent;
 @@ -440,3 +440,432 @@
      max-width: 100%;
    }
