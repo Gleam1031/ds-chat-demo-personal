@@ -265,10 +265,10 @@ index 0000000..8621639
 +  </button>
 +)
 diff --git a/src/components/base/icons.tsx b/src/components/base/icons.tsx
-index 25f10ea..fb1607f 100644
+index 25f10ea..64c70b3 100644
 --- a/src/components/base/icons.tsx
 +++ b/src/components/base/icons.tsx
-@@ -1,3 +1,52 @@
+@@ -1,3 +1,65 @@
 +/**
 + * 相机：与工具栏其它图标一样是"线条"观感（它们是描边形状的填充路径），
 + * 所以这里直接用 stroke，线宽 1.45 与其轮廓厚度一致，外形撑到接近 16 单位方框。
@@ -286,6 +286,19 @@ index 25f10ea..fb1607f 100644
 +)
 +
 +/** 「+」图标：视觉外径略大于语音输入图标（18 单位显示），避免看起来比语音键矮一截 */
++export const IconAlbumOutline16 = () => (
++  <svg width={16} height={16} viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">
++    <rect x="1.4" y="2.5" width="13.2" height="11" rx="2.2" stroke="currentColor" strokeWidth={1.45} />
++    <path
++      d="M1.8 11.7 5.25 8.1l2.35 2.3 2.15-2 4.2 3.7"
++      stroke="currentColor"
++      strokeWidth={1.45}
++      strokeLinejoin="round"
++    />
++    <circle cx="5.2" cy="5.6" r="1" fill="currentColor" />
++  </svg>
++)
++
 +export const IconPlusCircleOutline16 = () => (
 +  <svg width={18} height={18} viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">
 +    <circle cx="8" cy="8" r="7.1" stroke="currentColor" strokeWidth={1.25} />
@@ -322,7 +335,7 @@ index 25f10ea..fb1607f 100644
    <svg width={16} height={16} viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">
      <path
 diff --git a/src/components/chatInput/ChatInput.module.css b/src/components/chatInput/ChatInput.module.css
-index c4594f8..a3e0604 100644
+index c4594f8..8900e67 100644
 --- a/src/components/chatInput/ChatInput.module.css
 +++ b/src/components/chatInput/ChatInput.module.css
 @@ -31,6 +31,48 @@
@@ -374,14 +387,138 @@ index c4594f8..a3e0604 100644
  .attachments {
    display: flex;
    align-items: flex-end;
+@@ -330,3 +372,104 @@
+     cursor: not-allowed;
+   }
+ }
++
++/* 输入区根容器：输入框与「+」附件面板上下排列 */
++.inputRoot {
++  display: flex;
++  flex-direction: column;
++  width: 100%;
++  min-width: 0;
++}
++
++/* 微信式「+」附件面板：输入栏下方四个大图标（拍摄 / 相册 / 语音通话 / 文件） */
++.attachPanel {
++  flex-shrink: 0;
++  box-sizing: border-box;
++  width: 100%;
++  margin-top: 8px;
++  padding: 18px 6px 16px;
++  border-radius: 20px;
++  /* 不透明底：底色 + 骨架层叠加，浅色≈#f5f5f5 / 深色≈#28292a，避免壁纸透出干扰图标 */
++  background-color: var(--dsw-alias-bg-base);
++  background-image: linear-gradient(
++    var(--dsw-alias-bg-skeleton),
++    var(--dsw-alias-bg-skeleton)
++  );
++}
++
++.attachGrid {
++  display: grid;
++  grid-template-columns: repeat(4, minmax(0, 1fr));
++  align-items: start;
++  column-gap: 4px;
++}
++
++.attachItem {
++  display: flex;
++  flex-direction: column;
++  align-items: center;
++  gap: 8px;
++  min-width: 0;
++  padding: 0;
++  border: 0;
++  background: transparent;
++  color: var(--dsw-alias-label-primary);
++  font: inherit;
++  cursor: pointer;
++  -webkit-tap-highlight-color: transparent;
++  user-select: none;
++}
++
++.attachTile {
++  display: flex;
++  align-items: center;
++  justify-content: center;
++  width: 58px;
++  height: 58px;
++  border-radius: 16px;
++  background-color: var(--dsw-alias-bg-base);
++  color: var(--dsw-alias-label-primary);
++  transition:
++    transform 0.12s ease,
++    background-color 0.15s ease;
++}
++
++.attachTile svg {
++  width: 26px;
++  height: 26px;
++}
++
++.attachLabel {
++  max-width: 100%;
++  overflow: hidden;
++  font-size: 12px;
++  line-height: 16px;
++  color: var(--dsw-alias-label-secondary);
++  text-overflow: ellipsis;
++  white-space: nowrap;
++}
++
++.attachItem:active .attachTile {
++  transform: scale(0.95);
++  background-color: var(--dsw-alias-interactive-bg-hover);
++}
++
++@media (hover: hover) {
++  .attachItem:hover .attachTile {
++    background-color: var(--dsw-alias-interactive-bg-hover);
++  }
++}
++
++/* 手机：面板铺满宽度，贴在输入栏下方；隐藏提示语，把底部空间让给面板 */
++@media not all and (min-width: 768px) {
++  .attachPanel {
++    width: 100vw;
++    margin-left: calc(50% - 50vw);
++    padding: 20px 10px 18px;
++    border-radius: 0;
++  }
++}
++
++:global(html[data-dsh-attach-panel='open']) [class*='caveat-'] {
++  display: none;
++}
+diff --git a/src/components/chatInput/ChatInput.module.css.d.ts b/src/components/chatInput/ChatInput.module.css.d.ts
+index 528913c..9def94c 100644
+--- a/src/components/chatInput/ChatInput.module.css.d.ts
++++ b/src/components/chatInput/ChatInput.module.css.d.ts
+@@ -20,6 +20,12 @@ declare const styles: {
+   readonly "right": string;
+   readonly "sendButton": string;
+   readonly "disabled": string;
++  readonly "inputRoot": string;
++  readonly "attachPanel": string;
++  readonly "attachGrid": string;
++  readonly "attachItem": string;
++  readonly "attachTile": string;
++  readonly "attachLabel": string;
+ };
+ export = styles;
+ 
 diff --git a/src/components/chatInput/ChatInput.tsx b/src/components/chatInput/ChatInput.tsx
-index 7a66a71..8cfa82a 100644
+index 7a66a71..e64700f 100644
 --- a/src/components/chatInput/ChatInput.tsx
 +++ b/src/components/chatInput/ChatInput.tsx
-@@ -1,8 +1,11 @@
+@@ -1,8 +1,12 @@
  import clsx from 'clsx'
- import { memo, useCallback, useEffect, useLayoutEffect, useRef } from 'react'
+-import { memo, useCallback, useEffect, useLayoutEffect, useRef } from 'react'
++import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
  import {
++  IconAlbumOutline16,
 +  IconCameraOutline16,
    IconGlobeLanguageOutline14,
    IconPaperclipOutline16,
@@ -390,24 +527,44 @@ index 7a66a71..8cfa82a 100644
    IconSendOutline16,
    IconStopFill16,
    IconThinkOutline14,
-@@ -22,6 +25,7 @@ import {
+@@ -22,6 +26,7 @@ import {
  } from '../../services/chat/drafts.js'
  import { stopReadAloud } from '../../services/speech/readAloud.js'
  import { IconButton } from '../base/IconButton.js'
-+import { Menu } from '../base/Menu.js'
++import { useDismiss } from '../base/anchored.js'
  import { Tooltip } from '../base/Tooltip.js'
  import { ensureApiKey } from '../settings/settingsDialogState.js'
  import { DragMask, useFileDrop } from './DragMask.js'
-@@ -54,6 +58,8 @@ const Input = ({ sessionId }: { sessionId: string | null }) => {
+@@ -54,8 +59,28 @@ const Input = ({ sessionId }: { sessionId: string | null }) => {
    const isMobile = useIsMobile()
    const search = useSettings((state) => state.search)
    const fileInputRef = useRef<HTMLInputElement>(null)
 +  /** 拍照：单独的 input 带 capture，点击直接唤起系统相机 */
 +  const cameraInputRef = useRef<HTMLInputElement>(null)
++  /** 相册：只选图片、不强制相机 */
++  const albumInputRef = useRef<HTMLInputElement>(null)
    const textareaRef = useRef<HTMLTextAreaElement>(null)
    const togglesRef = useRef<HTMLDivElement>(null)
++  const inputRootRef = useRef<HTMLDivElement>(null)
++  const [plusOpen, setPlusOpen] = useState(false)
++
++  // 点输入框外的消息区域收起「+」面板
++  useDismiss(plusOpen, [inputRootRef], () => setPlusOpen(false))
++  // 「+」面板打开时隐藏输入区下方的 AI 提示语，把底部空间让给四项大图标（微信式面板）
++  useEffect(() => {
++    if (plusOpen) {
++      document.documentElement.dataset.dshAttachPanel = 'open'
++    } else {
++      delete document.documentElement.dataset.dshAttachPanel
++    }
++    return () => {
++      delete document.documentElement.dataset.dshAttachPanel
++    }
++  }, [plusOpen])
  
-@@ -131,6 +137,8 @@ const Input = ({ sessionId }: { sessionId: string | null }) => {
+   useLayoutEffect(() => {
+     const toggles = togglesRef.current
+@@ -131,8 +156,11 @@ const Input = ({ sessionId }: { sessionId: string | null }) => {
  
    // 排队、上传中或上传失败的附件都留在输入框，全部上传成功后才能发送
    const canSend = !importingHistory && !streaming && voice.status === 'idle' && draftReady
@@ -415,22 +572,317 @@ index 7a66a71..8cfa82a 100644
 +  const showSend = streaming || text.trim().length > 0 || attachments.length > 0
  
    const send = () => {
++    setPlusOpen(false)
      if (
-@@ -181,6 +189,10 @@ const Input = ({ sessionId }: { sessionId: string | null }) => {
-             }
-           }}
-           onKeyDown={(event) => {
-+            // 手机端 Enter 只换行：软键盘上的回车/发送键都按换行处理，发送统一走右下角按钮
-+            if (isMobile) {
-+              return
-+            }
-             if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
-               event.preventDefault()
-               send()
-@@ -241,13 +253,58 @@ const Input = ({ sessionId }: { sessionId: string | null }) => {
-               }
-             }}
-           />
+       useChatStore.getState().importingHistory ||
+       voice.status !== 'idle' ||
+@@ -152,140 +180,256 @@ const Input = ({ sessionId }: { sessionId: string | null }) => {
+     }
+   }
+ 
++  const togglePlusPanel = () => {
++    if (plusOpen) {
++      setPlusOpen(false)
++      return
++    }
++    // 微信式：点开「+」先收起键盘，四项功能在输入栏下方展开
++    textareaRef.current?.blur()
++    setPlusOpen(true)
++  }
++  const chooseFromCamera = () => {
++    setPlusOpen(false)
++    if (ensureApiKey()) cameraInputRef.current?.click()
++  }
++  const chooseFromAlbum = () => {
++    setPlusOpen(false)
++    if (ensureApiKey()) albumInputRef.current?.click()
++  }
++  const chooseFile = () => {
++    setPlusOpen(false)
++    if (ensureApiKey()) fileInputRef.current?.click()
++  }
++  const openVoiceCall = () => {
++    setPlusOpen(false)
++    textareaRef.current?.blur()
++    window.dispatchEvent(new CustomEvent('dsh:voice:open'))
++  }
++
+   return (
+-    <div
+-      className={clsx(styles.wrapper, sessionId === null ? styles.home : styles.session)}
+-      onClick={(event) => {
+-        if (event.target === event.currentTarget) {
+-          textareaRef.current?.focus({ preventScroll: true })
+-        }
+-      }}
+-    >
+-      <DraftAttachments items={attachments} onRetry={retryFile} onRemove={removeFile} />
+-      <div className={styles.textareaWrapper}>
+-        <textarea
+-          ref={textareaRef}
+-          className={clsx(styles.textarea, recording && isMobile && styles.textareaHidden)}
+-          placeholder={t('chatInputPlaceholderChat')}
+-          rows={2}
+-          // 移动端不自动聚焦，避免一打开就弹出键盘
+-          autoFocus={!isMobile}
+-          disabled={importingHistory}
+-          value={text}
+-          onChange={(event) => setText(event.target.value)}
+-          onMouseDown={(event) => {
+-            // 首次点击时手动聚焦，避免 Safari 把整个页面滚到输入框位置。
+-            if (isMobile && event.button === 0 && document.activeElement !== event.currentTarget) {
+-              event.preventDefault()
+-              event.currentTarget.focus({ preventScroll: true })
+-            }
+-          }}
+-          onKeyDown={(event) => {
+-            if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+-              event.preventDefault()
+-              send()
+-            }
+-          }}
+-          onPaste={(event) => {
+-            const files = Array.from(event.clipboardData.files)
+-            if (files.length > 0) {
+-              event.preventDefault()
+-              acceptFiles(files)
+-            }
+-          }}
+-        />
+-        {recording && isMobile ? <Spectrum getAnalyser={voice.getAnalyser} /> : null}
+-        <div className={styles.mirror} aria-hidden>
+-          {`${text}\n`}
++    <div ref={inputRootRef} className={styles.inputRoot}>
++      <div
++        className={clsx(styles.wrapper, sessionId === null ? styles.home : styles.session)}
++        onClick={(event) => {
++          if (event.target === event.currentTarget) {
++            textareaRef.current?.focus({ preventScroll: true })
++          }
++        }}
++      >
++        <DraftAttachments items={attachments} onRetry={retryFile} onRemove={removeFile} />
++        <div className={styles.textareaWrapper}>
++          <textarea
++            ref={textareaRef}
++            className={clsx(styles.textarea, recording && isMobile && styles.textareaHidden)}
++            placeholder={t('chatInputPlaceholderChat')}
++            rows={2}
++            // 移动端不自动聚焦，避免一打开就弹出键盘
++            autoFocus={!isMobile}
++            disabled={importingHistory}
++            value={text}
++            onChange={(event) => setText(event.target.value)}
++            onFocus={() => setPlusOpen(false)}
++            onMouseDown={(event) => {
++              // 首次点击时手动聚焦，避免 Safari 把整个页面滚到输入框位置。
++              if (
++                isMobile &&
++                event.button === 0 &&
++                document.activeElement !== event.currentTarget
++              ) {
++                event.preventDefault()
++                event.currentTarget.focus({ preventScroll: true })
++              }
++            }}
++            onKeyDown={(event) => {
++              // 手机端 Enter 只换行：软键盘上的回车/发送键都按换行处理，发送统一走右下角按钮
++              if (isMobile) {
++                return
++              }
++              if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
++                event.preventDefault()
++                send()
++              }
++            }}
++            onPaste={(event) => {
++              const files = Array.from(event.clipboardData.files)
++              if (files.length > 0) {
++                event.preventDefault()
++                acceptFiles(files)
++              }
++            }}
++          />
++          {recording && isMobile ? <Spectrum getAnalyser={voice.getAnalyser} /> : null}
++          <div className={styles.mirror} aria-hidden>
++            {`${text}\n`}
++          </div>
+         </div>
++        <div className={styles.functionRow}>
++          {/* 深度思考 / 智能搜索开关，tooltip 在按钮上方 */}
++          <div ref={togglesRef} className={styles.toggles}>
++            <Tooltip content={t('deactivatedThinkTooltip')}>
++              <button
++                type="button"
++                className={clsx(styles.toggle, thinking && styles.selected)}
++                aria-label={t('thinkingSwitch')}
++                aria-pressed={thinking}
++                onClick={() => setThinking(!thinking)}
++              >
++                <IconThinkOutline14 />
++                <span className={styles.toggleLabel}>{t('thinkingSwitch')}</span>
++              </button>
++            </Tooltip>
++            <Tooltip content={t('deactivatedSearchTooltip')}>
++              <button
++                type="button"
++                className={clsx(styles.toggle, search && styles.selected)}
++                aria-label={t('search')}
++                aria-pressed={search}
++                onClick={() => setSearch(!search)}
++              >
++                <IconGlobeLanguageOutline14 />
++                <span className={styles.toggleLabel}>{t('search')}</span>
++              </button>
++            </Tooltip>
++          </div>
++          <div className={styles.right}>
++            <VoiceButton
++              status={voice.status}
++              disabled={!voice.available}
++              seconds={voice.seconds}
++              onClick={() => {
++                setPlusOpen(false)
++                if (
++                  voice.status !== 'idle' ||
++                  (!useChatStore.getState().importingHistory && ensureApiKey())
++                ) {
++                  void voice.toggle()
++                }
++              }}
++            />
++            <IconButton
++              size="m"
++              tone="primary"
++              icon={<IconPlusCircleOutline16 />}
++              tooltip={t('more')}
++              disabled={importingHistory}
++              aria-haspopup="menu"
++              aria-expanded={plusOpen}
++              onClick={togglePlusPanel}
++            />
++            <input
++              ref={cameraInputRef}
++              type="file"
++              hidden
++              accept="image/*"
++              capture="environment"
++              onChange={(event) => {
++                acceptFiles(Array.from(event.target.files ?? []))
++                event.target.value = ''
++              }}
++            />
++            <input
++              ref={albumInputRef}
++              type="file"
++              multiple
++              hidden
++              accept="image/*"
++              onChange={(event) => {
++                acceptFiles(Array.from(event.target.files ?? []))
++                event.target.value = ''
++              }}
++            />
++            <input
++              ref={fileInputRef}
++              type="file"
++              multiple
++              hidden
++              accept={ACCEPT}
++              onChange={(event) => {
++                acceptFiles(Array.from(event.target.files ?? []))
++                event.target.value = ''
++              }}
++            />
++            {showSend ? (
++              streaming && sessionId ? (
++                <button
++                  type="button"
++                  className={styles.sendButton}
++                  aria-label={t('chatInputStopButtonTooltip')}
++                  onClick={() => {
++                    setPlusOpen(false)
++                    stopReadAloud()
++                    stopReply(sessionId)
++                  }}
++                >
++                  <IconStopFill16 />
++                </button>
++              ) : (
++                <button
++                  type="button"
++                  className={clsx(styles.sendButton, !canSend && styles.disabled)}
++                  aria-label={t('send')}
++                  aria-disabled={!canSend}
++                  onClick={send}
++                >
++                  <IconSendOutline16 />
++                </button>
++              )
++            ) : null}
++          </div>
++        </div>
++        {dragging ? <DragMask /> : null}
+       </div>
+-      <div className={styles.functionRow}>
+-        {/* 深度思考 / 智能搜索开关，tooltip 在按钮上方 */}
+-        <div ref={togglesRef} className={styles.toggles}>
+-          <Tooltip content={t('deactivatedThinkTooltip')}>
++      {plusOpen ? (
++        <div className={styles.attachPanel} role="menu" aria-label={t('more')}>
++          <div className={styles.attachGrid}>
+             <button
+               type="button"
+-              className={clsx(styles.toggle, thinking && styles.selected)}
+-              aria-label={t('thinkingSwitch')}
+-              aria-pressed={thinking}
+-              onClick={() => setThinking(!thinking)}
++              role="menuitem"
++              className={styles.attachItem}
++              onClick={chooseFromCamera}
+             >
+-              <IconThinkOutline14 />
+-              <span className={styles.toggleLabel}>{t('thinkingSwitch')}</span>
++              <span className={styles.attachTile}>
++                <IconCameraOutline16 />
++              </span>
++              <span className={styles.attachLabel}>{t('takePhoto')}</span>
+             </button>
+-          </Tooltip>
+-          <Tooltip content={t('deactivatedSearchTooltip')}>
+             <button
+               type="button"
+-              className={clsx(styles.toggle, search && styles.selected)}
+-              aria-label={t('search')}
+-              aria-pressed={search}
+-              onClick={() => setSearch(!search)}
++              role="menuitem"
++              className={styles.attachItem}
++              onClick={chooseFromAlbum}
+             >
+-              <IconGlobeLanguageOutline14 />
+-              <span className={styles.toggleLabel}>{t('search')}</span>
++              <span className={styles.attachTile}>
++                <IconAlbumOutline16 />
++              </span>
++              <span className={styles.attachLabel}>{t('album')}</span>
+             </button>
+-          </Tooltip>
+-        </div>
+-        <div className={styles.right}>
+-          <VoiceButton
+-            status={voice.status}
+-            disabled={!voice.available}
+-            seconds={voice.seconds}
+-            onClick={() => {
+-              if (
+-                voice.status !== 'idle' ||
+-                (!useChatStore.getState().importingHistory && ensureApiKey())
+-              ) {
+-                void voice.toggle()
+-              }
+-            }}
+-          />
 -          <IconButton
 -            size="m"
 -            tone="primary"
@@ -438,116 +890,63 @@ index 7a66a71..8cfa82a 100644
 -            tooltip={t('uploadFile')}
 -            disabled={importingHistory}
 -            onClick={() => ensureApiKey() && fileInputRef.current?.click()}
-+          <Menu
-+            options={[
-+              {
-+                key: 'camera',
-+                label: t('takePhoto'),
-+                icon: <IconCameraOutline16 />,
-+                onSelect: () => {
-+                  if (ensureApiKey()) cameraInputRef.current?.click()
-+                },
-+              },
-+              {
-+                key: 'file',
-+                label: t('uploadFile'),
-+                icon: <IconPaperclipOutline16 />,
-+                onSelect: () => {
-+                  if (ensureApiKey()) fileInputRef.current?.click()
-+                },
-+              },
-+              {
-+                key: 'voice-call',
-+                label: t('voiceCall'),
-+                icon: <IconPhoneOutline16 />,
-+                onSelect: () => {
-+                  textareaRef.current?.blur()
-+                  window.dispatchEvent(new CustomEvent('dsh:voice:open'))
-+                },
-+              },
-+            ]}
-+          >
-+            {({ open, toggle }) => (
-+              <IconButton
-+                size="m"
-+                tone="primary"
-+                icon={<IconPlusCircleOutline16 />}
-+                tooltip={t('more')}
-+                disabled={importingHistory}
-+                aria-haspopup="menu"
-+                aria-expanded={open}
-+                onClick={toggle}
-+              />
-+            )}
-+          </Menu>
-+          <input
-+            ref={cameraInputRef}
-+            type="file"
-+            hidden
-+            accept="image/*"
-+            capture="environment"
-+            onChange={(event) => {
-+              acceptFiles(Array.from(event.target.files ?? []))
-+              event.target.value = ''
-+            }}
-           />
-           <input
-             ref={fileInputRef}
-@@ -260,29 +317,31 @@ const Input = ({ sessionId }: { sessionId: string | null }) => {
-               event.target.value = ''
-             }}
-           />
+-          />
+-          <input
+-            ref={fileInputRef}
+-            type="file"
+-            multiple
+-            hidden
+-            accept={ACCEPT}
+-            onChange={(event) => {
+-              acceptFiles(Array.from(event.target.files ?? []))
+-              event.target.value = ''
+-            }}
+-          />
 -          {streaming && sessionId ? (
--            <button
--              type="button"
+             <button
+               type="button"
 -              className={styles.sendButton}
 -              aria-label={t('chatInputStopButtonTooltip')}
 -              onClick={() => {
 -                stopReadAloud()
 -                stopReply(sessionId)
 -              }}
--            >
++              role="menuitem"
++              className={styles.attachItem}
++              onClick={openVoiceCall}
+             >
 -              <IconStopFill16 />
--            </button>
++              <span className={styles.attachTile}>
++                <IconPhoneOutline16 />
++              </span>
++              <span className={styles.attachLabel}>{t('voiceCall')}</span>
+             </button>
 -          ) : (
--            <button
--              type="button"
+             <button
+               type="button"
 -              className={clsx(styles.sendButton, !canSend && styles.disabled)}
 -              aria-label={t('send')}
 -              aria-disabled={!canSend}
 -              onClick={send}
--            >
++              role="menuitem"
++              className={styles.attachItem}
++              onClick={chooseFile}
+             >
 -              <IconSendOutline16 />
--            </button>
++              <span className={styles.attachTile}>
++                <IconPaperclipOutline16 />
++              </span>
++              <span className={styles.attachLabel}>{t('uploadFile')}</span>
+             </button>
 -          )}
-+          {showSend ? (
-+            streaming && sessionId ? (
-+              <button
-+                type="button"
-+                className={styles.sendButton}
-+                aria-label={t('chatInputStopButtonTooltip')}
-+                onClick={() => {
-+                  stopReadAloud()
-+                  stopReply(sessionId)
-+                }}
-+              >
-+                <IconStopFill16 />
-+              </button>
-+            ) : (
-+              <button
-+                type="button"
-+                className={clsx(styles.sendButton, !canSend && styles.disabled)}
-+                aria-label={t('send')}
-+                aria-disabled={!canSend}
-+                onClick={send}
-+              >
-+                <IconSendOutline16 />
-+              </button>
-+            )
-+          ) : null}
++          </div>
          </div>
-       </div>
-       {dragging ? <DragMask /> : null}
+-      </div>
+-      {dragging ? <DragMask /> : null}
++      ) : null}
+     </div>
+   )
+ }
 diff --git a/src/components/console/ConsolePanel.module.css b/src/components/console/ConsolePanel.module.css
 new file mode 100644
 index 0000000..fa3d939
@@ -3740,7 +4139,7 @@ index 0000000..de63d26
 +  )
 +}
 diff --git a/src/i18n/en.ts b/src/i18n/en.ts
-index 2d49027..fef13d7 100644
+index 2d49027..b933e1f 100644
 --- a/src/i18n/en.ts
 +++ b/src/i18n/en.ts
 @@ -6,6 +6,16 @@ export const en = {
@@ -3809,15 +4208,18 @@ index 2d49027..fef13d7 100644
    settingDialogAsideGeneralOptionLabel: 'General',
    settingDialogAsideDataOptionLabel: 'Data',
    avatarMenuSettingsDialogThemeItemLabel: 'Theme',
-@@ -144,6 +196,7 @@ export const en = {
+@@ -143,7 +195,9 @@ export const en = {
+   thinkingSwitch: 'DeepThink',
    deactivatedSearchTooltip: 'Search the web when necessary',
    search: 'Search',
-   uploadFile: 'Upload files',
-+  takePhoto: 'Take photo',
+-  uploadFile: 'Upload files',
++  uploadFile: 'File',
++  takePhoto: 'Camera',
++  album: 'Album',
    chatInputStopButtonTooltip: 'Stop',
    uploadMaxMBSize: 'File exceeds the size limit ({size} MB). Please adjust and try again.',
    uploadMaxFiles: 'You can upload up to {count} files',
-@@ -156,6 +209,7 @@ export const en = {
+@@ -156,6 +210,7 @@ export const en = {
    dragFileToUpload: 'Drop files here to upload',
    dragFileDesc: 'Up to {count} files, {size} MB each',
    voiceInput: 'Voice input',
@@ -3825,7 +4227,7 @@ index 2d49027..fef13d7 100644
    voiceInputTimer: 'Recording {seconds}s',
    voiceInputStop: 'Stop recording and transcribe',
    voiceInputCancel: 'Transcribing. Click to cancel',
-@@ -178,4 +232,28 @@ export const en = {
+@@ -178,4 +233,28 @@ export const en = {
    latestReminderLanguage: 'English',
    settingsLocaleZhCN: 'Simplified Chinese',
    settingsLocaleEnUS: 'English',
@@ -3855,7 +4257,7 @@ index 2d49027..fef13d7 100644
 +  consoleCompressFailed: 'Compression failed. Please try again later.',
  } satisfies Record<keyof typeof zh, string>
 diff --git a/src/i18n/zh.ts b/src/i18n/zh.ts
-index d99f058..40c633c 100644
+index d99f058..17d09e1 100644
 --- a/src/i18n/zh.ts
 +++ b/src/i18n/zh.ts
 @@ -4,6 +4,15 @@ export const zh = {
@@ -3923,15 +4325,18 @@ index d99f058..40c633c 100644
    settingDialogAsideGeneralOptionLabel: '通用设置',
    settingDialogAsideDataOptionLabel: '数据管理',
    avatarMenuSettingsDialogThemeItemLabel: '主题',
-@@ -136,6 +187,7 @@ export const zh = {
+@@ -135,7 +186,9 @@ export const zh = {
+   thinkingSwitch: '深度思考',
    deactivatedSearchTooltip: '按需搜索网页',
    search: '智能搜索',
-   uploadFile: '上传文件',
-+  takePhoto: '拍照',
+-  uploadFile: '上传文件',
++  uploadFile: '文件',
++  takePhoto: '拍摄',
++  album: '相册',
    chatInputStopButtonTooltip: '停止生成',
    uploadMaxMBSize: '单个文件大小超过限制（{size}MB），请调整后重试',
    uploadMaxFiles: '上传文件最多支持 {count} 个',
-@@ -148,6 +200,7 @@ export const zh = {
+@@ -148,6 +201,7 @@ export const zh = {
    dragFileToUpload: '文件拖动到此处即可上传',
    dragFileDesc: '最多 {count} 个，每个 {size}MB',
    voiceInput: '语音输入',
@@ -3939,7 +4344,7 @@ index d99f058..40c633c 100644
    voiceInputTimer: '录音中 {seconds}s',
    voiceInputStop: '结束录音并转写',
    voiceInputCancel: '正在转写，点击取消',
-@@ -169,4 +222,28 @@ export const zh = {
+@@ -169,4 +223,28 @@ export const zh = {
    latestReminderLanguage: '中文',
    settingsLocaleZhCN: '简体中文',
    settingsLocaleEnUS: 'English',

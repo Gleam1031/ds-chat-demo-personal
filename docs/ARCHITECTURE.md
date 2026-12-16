@@ -70,7 +70,7 @@
 ```
 chat-demo/        上游源码。所有定制改动都通过补丁记录，不直接依赖工作区改动
 deepseek-shell/   壳工程：dist（webDir）、Android 工程、壳层脚本、补丁、文档
-  patches/0001-chat-demo-customizations.patch   ← 唯一的上游改动入口（191.4 KB，50 文件 +4158/−135）
+  patches/0001-chat-demo-customizations.patch   ← 唯一的上游改动入口（205.5 KB，51 文件 +4453/−222）
   scripts/ui/shell-*.js|css                     ← 壳层注入
   scripts/apply-shell-ui.mjs                    ← 注入 + 生成第三方许可清单
 ```
@@ -134,7 +134,7 @@ rspack build (chat-demo) → dist/ → 拷到 deepseek-shell/dist
 
 ```
 壳层注入 scripts/ui/shell-voice-call.{js,css}
-  · 输入栏「+」菜单入口（dsh:voice:open）+ 全屏通话 UI + 字幕
+  · 输入栏「+」附件面板入口（dsh:voice:open）+ 全屏通话 UI + 字幕
   · 状态机 idle/connecting/listening/thinking/speaking/interrupted/reconnecting
   · WebSocket /ws/voice-chat 信令 + PCM 转发 + 断线重连
         │  (window.Capacitor.Plugins.VoiceCall)
@@ -148,7 +148,7 @@ server/voice-gateway（Node + ws）
   · mock ASR/LLM/TTS 默认；可切 DeepSeek LLM + OpenAI 兼容 ASR/TTS
 ```
 
-- 入口在输入栏右下角「+」菜单，与「拍照」「上传文件」并列；选择「语音通话」后由 `dsh:voice:open` 事件打开全屏通话层（不再使用悬浮按钮）。
+- 点输入栏右下角「+」展开微信式四宫格附件面板（拍摄 / 相册 / 语音通话 / 文件）；选择「语音通话」后由 `dsh:voice:open` 事件打开全屏通话层（不再使用悬浮按钮）。相册通过 `accept="image/*" multiple` 的隐藏 input 复用现有附件上传链路。
 - 上行 16 kHz mono s16le，40 ms/帧 base64；下行 24 kHz mono s16le。
 - `asr_final` 后客户端立即关闭原生采集；`tts_end` 后等原生 `playbackDrained{token}` 才恢复聆听。
 - 手动“打断”按钮发送 `interrupt`，原生停止播放并回到 `listening`；自动 barge-in 仅预留协议。
@@ -354,4 +354,4 @@ TTS 服务端会过滤代码块、表格、引用标记与长公式；同一消�
 | 7 | 无自有后端：所有 Key 校验、限流、计费都由 `api.deepseek.com` 侧承担 |
 | 8 | **样式重算成本**：`.frame` 是整棵 UI 的挂载点，长会话有 1.5 万+ 元素。锚在 `.frame` 上的 `:has()` 选择器、以及写在 `.frame` 上的 CSS 自定义属性，都会让整棵子树重算样式——实测每次按键 +110~160ms、弹键盘 +899ms。壳层因此改用「class + `dsh:drawer` 事件」，视口尺寸改用内联 `height/top`。新增壳层样式时**不要**在 `.frame` 上写自定义属性，也不要用 `:has()` 锚它 |
 | 9 | **消息列表窗口化**：默认只渲染会话开头 2 轮 + 最近 64 轮，向上滚动按 32 轮/块展开。请求上下文、控制台统计、压缩上下文始终从完整 `getVisibleMessages(session)` 计算，**不要**从渲染后的消息切片推上下文 |
-| 10 | **语音通话**：采集/播放全程走原生插件，Web 只做 UI/状态机/WS；语音通话本体与全屏 UI 为壳层注入 `shell-voice-call.*`；输入栏「+」菜单（相机/文件/语音通话）通过 `patches/0001` 改 `ChatInput.tsx` / `icons.tsx` / i18n。半双工时 `asr_final` 后立即关闭采集、`tts_end`+原生 `playbackDrained{token}` 后才恢复。开发构建为 `ws://` 放开了 Android cleartext/WebView mixed-content 与 iOS ATS，**生产必须改 `wss://` 并移除**；iOS 尚未编译验证 |
+| 10 | **语音通话**：采集/播放全程走原生插件，Web 只做 UI/状态机/WS；语音通话本体与全屏 UI 为壳层注入 `shell-voice-call.*`；输入栏「+」附件面板（拍摄/相册/语音通话/文件）通过 `patches/0001` 改 `ChatInput.tsx` / `ChatInput.module.css` / `icons.tsx` / i18n。半双工时 `asr_final` 后立即关闭采集、`tts_end`+原生 `playbackDrained{token}` 后才恢复。开发构建为 `ws://` 放开了 Android cleartext/WebView mixed-content 与 iOS ATS，**生产必须改 `wss://` 并移除**；iOS 尚未编译验证 |
