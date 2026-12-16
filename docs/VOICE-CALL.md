@@ -1,0 +1,208 @@
+# 语音通话功能：探查、实施计划与联调记录
+
+> 日期：2026-12-16　设备：vivo V2444A（Android 15 / API 35，720×1608）　应用版本：v1.0.8（versionCode 108）
+> 接口契约见 [VOICE-CALL-PROTOCOL.md](./VOICE-CALL-PROTOCOL.md)；壳工程总体架构见 [ARCHITECTURE.md](./ARCHITECTURE.md)。
+
+| 未开始通话（网关配置） | 正在回答（字幕 + 原生播放） |
+|---|---|
+| ![语音通话待机页](./voice-call-idle.png) | ![语音通话回答中](./voice-call-speaking.png) |
+
+## 1. 探查结果（施工前）
+
+| 项目 | 现状 |
+|---|---|
+| 前端 | `../chat-demo`（DeepSeek 官方 chat-demo，MIT，React 18 + rspack 2.0.2 + zustand + idb），**独立 git 仓库**；壳工程只通过 `patches/0001-chat-demo-customizations.patch` 改上游 |
+| Web 产物 | `chat-demo` 用 `rspack build -c rspack.config.ts` 输出 `chat-demo/dist`，复制到 `deepseek-shell/dist`，再由 `scripts/apply-shell-ui.mjs` 注入 `scripts/ui/shell-*.{js,css}`；此前构建步骤是手工串起来的 |
+| Capacitor | `@capacitor/core` / `android` / `ios` 8.6.2；`appId=com.dsdemo.shell`、`appName=DS Demo`、`webDir=dist` |
+| Android | `minSdk 24`、`targetSdk 36`；`MainActivity` 原为空壳 `BridgeActivity`；Manifest 只有 `INTERNET` / `RECORD_AUDIO` / `MODIFY_AUDIO_SETTINGS`；无任何原生插件 |
+| iOS | SPM 方式（`CapApp-SPM`），`AppDelegate` + `SceneDelegate`，`Info.plist` 仅有麦克风说明（用于已有语音输入）；无插件，无后台模式 |
+| 服务端 | **不存在**任何服务端、后端或 `/ws/voice-chat`；chat-demo 原本直连 DeepSeek，语音输入/朗读也走 DeepSeek 远景接口；`ws` 依赖未安装 |
+| 已有语音相关 UI | chat-demo 内有本地 WebView 录音（`getUserMedia`）与朗读（`<audio>`/AudioContext），但**不是实时 PCM 通话**，且不满足“不用录完整文件再返回 / 不用 `<audio>` 作为后台播放”的约束 |
+| 构建工具 | JDK 21（`C:\Android\jdk-21`）、Android SDK（`C:\Android\Sdk`）、Node 24.22.1、Python 3.12；**本机无 macOS/Xcode，iOS 只能产出代码与配置，不能编译/真机验证** |
+
+### 既有约束
+
+- 壳层 UI 通过 `scripts/ui/` 注入，不进入 chat-demo 的 React 树；`.frame` 上不能写 `:has()` / CSS 自定义属性（长会话性能约束）。
+- 不能破坏文本聊天：本次**未改 chat-demo 任何源码、未改补丁**，语音 UI 全部为新的壳层注入资源，入口是悬浮按钮，不改变现有顶栏与输入框布局。
+- 不直接手改 `dist/` 作为最终方案：新增 `scripts/build-web.mjs` / `scripts/build-android.mjs` 把“补丁 → rspack → 复制 → 注入 → cap copy → gradle → 复制 APK”串成可重复流程。
+
+## 2. 实施计划与实际进度
+
+| 阶段 | 计划 | 状态 |
+|---|---|---|
+| 1 | 探查仓库并输出实施计划（本节） | ✅ |
+| 2 | 定义 `/ws/voice-chat` 协议与音频格式；无服务端则先做 mock 网关 | ✅ `docs/VOICE-CALL-PROTOCOL.md` + `server/voice-gateway`（VAD、mock ASR/LLM/TTS、DeepSeek/OpenAI 兼容适配器、测试） |
+| 3 | 原生层：Android 权限/前台服务/实时 PCM 采集与播放/听筒扬声器/耳机路由；iOS 权限/后台模式/CallKit/AVAudioEngine | ✅ 代码与配置完成；Android 已编译真机验证，**iOS 未编译** |
+| 4 | Web 层：状态机、WebSocket、断线重连、通话 UI、开始/结束/静音/扬声器/打断/字幕 | ✅ `scripts/ui/shell-voice-call.{js,css}` |
+| 5 | 联调验收（权限、判停、TTS、扬声器、后台/锁屏、打断、重连） | ✅ Android 主体通过（见第 5 节）；iOS 待 macOS 编译与真机测试 |
+| 6 | 可重复构建流程 | ✅ `node scripts/build-web.mjs` / `node scripts/build-android.mjs`；本机已验证构建成功 |
+
+## 3. 最终实现
+
+### 3.1 服务端 / mock 网关
+
+目录 `server/voice-gateway/`（独立 `ws` 依赖，运行时 Node ≥ 20）：
+
+```
+src/server.js           HTTP /health + WebSocket /ws/voice-chat
+src/session.js          单连接编排：VAD → ASR → LLM → TTS、打断、历史与 30 分钟清理
+src/vad.js              16 kHz s16le 能量 VAD（20 ms 帧、RMS 阈值、静音判停、预录、最短/最长语音）
+src/config.js           环境变量与音频常量
+src/providers/mock.js   内置演示台词 / 流式 mock LLM / 24 kHz 提示音 TTS
+src/providers/deepseek-llm.js  DeepSeek（OpenAI 兼容）chat-completions SSE 流
+src/providers/openai-audio.js  OpenAI 兼容 ASR（multipart WAV）与 TTS（pcm 流）
+src/providers/index.js  provider 选择（mock 永远可兜底）
+test/vad.test.js        VAD 单测
+test/gateway.test.js    WebSocket 全链路 + interrupt 集成测试
+```
+
+- 默认 `ASR_PROVIDER=mock / LLM_PROVIDER=mock / TTS_PROVIDER=mock`，无需任何密钥即可跑通全链路（mock TTS 产出可听见的提示音，用于验证播放链路；真实语音需配置 OpenAI 兼容 ASR/TTS 与 DeepSeek key）。
+- 半双工：一轮从 `asr_final` 到 `tts_end` 之间丢弃上行 PCM；支持客户端 `interrupt` 中止 LLM/TTS。
+- 协议细节、错误码、重连语义见协议文档。
+
+### 3.2 Android 原生层
+
+新增：
+
+- `android/app/src/main/java/com/dsdemo/shell/voice/VoiceCallPlugin.java`
+  - Capacitor 插件 `VoiceCall`；权限（`RECORD_AUDIO`、`POST_NOTIFICATIONS`）；方法 `start/stop/setCaptureEnabled/setMuted/setSpeaker/play/finishPlayback/stopPlayback/getState/checkPermissions/requestPermissions`；事件 `audioFrame/routeChange/playbackDrained/audioInterruption/error`。
+- `.../voice/VoiceAudioEngine.java`
+  - 采集：`AudioRecord`（`VOICE_RECOGNITION`，16 kHz mono s16le，40 ms/帧，base64 事件）。半双工/静音时**释放** `AudioRecord`，恢复时**重建**（解决部分机型 `stop()` 后复用录音读到持续静音的问题）。
+  - 播放：`AudioTrack`（`MODE_STREAM`、USAGE_VOICE_COMMUNICATION、SPEECH），队列+播放线程；`finishPlayback(token)` 等播放头追上写入帧数后发 `playbackDrained{token}`。
+  - 路由：API 31+ 通过 `getAvailableCommunicationDevices()` + `setCommunicationDevice()` 切扬声器/听筒/有线/蓝牙/USB，旧系统回退 `setSpeakerphoneOn()` + 蓝牙 SCO；`AudioDeviceCallback` 监听耳机插拔并重发路由；启动后 400 ms 再应用一次（规避首帧路由尚未就绪）。
+  - 音频焦点（`AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE`）与丢失通知；`PARTIAL_WAKE_LOCK`。
+- `.../voice/VoiceCallService.java`
+  - 麦克风类型前台服务（`foregroundServiceType="microphone"`），通知渠道 `ds_voice_call`，`foregroundId=7001`，低优先级、ongoing、category=call，点击返回 App。
+- `MainActivity.java`：`onCreate` 里 `registerPlugin(VoiceCallPlugin.class)`；开发阶段放开 WebView mixed-content（见第 4 节）。
+- `AndroidManifest.xml`：新增 `FOREGROUND_SERVICE`、`FOREGROUND_SERVICE_MICROPHONE`、`POST_NOTIFICATIONS`、`WAKE_LOCK`，声明 `.voice.VoiceCallService`（`foregroundServiceType="microphone"`），`android:usesCleartextTraffic="true"`（开发用，见限制）。
+- `android/app/build.gradle` 版本保持 `versionCode 108 / versionName "1.0.8"`（未发版）。
+
+### 3.3 iOS 原生层
+
+新增：
+
+- `ios/App/App/VoiceCallPlugin.swift`：Capacitor 插件（`CAPPlugin & CAPBridgedPlugin`，JS 名 `VoiceCall`），麦克风权限、`AVAudioSession`、`AVAudioEngine`、`CXProvider/CXCallController`（CallKit 外呼/结束/回调）、方法/事件与 Android 对齐。
+- `ios/App/App/VoiceAudioEngine.swift`：`AVAudioEngine` 采集（tap → `AVAudioConverter` → 16 kHz s16le → base64）与播放（`AVAudioPlayerNode` 调度 24 kHz Float32 buffer，`.dataPlayedBack` 回调计数，`finishPlayback(token)` 排空后发 `playbackDrained`）；路由/中断/媒体服务重置监听；扬声器切换用 `overrideOutputAudioPort`。
+- `SceneDelegate.swift`：bridge 就绪（`capacitorViewDidAppear`）后手动 `bridge.registerPluginInstance(VoiceCallPlugin())`（因为插件源码在 App target，不在 `node_modules` 插件包中，`cap sync` 不会写进 `packageClassList`）。
+- `App.xcodeproj/project.pbxproj`：把两个 Swift 文件加入 App target 的 Sources。
+- `Info.plist`：更新 `NSMicrophoneUsageDescription`；新增 `UIBackgroundModes = [audio, voip]`、`NSLocalNetworkUsageDescription`、ATS 开发放行（`NSAllowsArbitraryLoads` / `NSAllowsLocalNetworking`）。
+
+> iOS 代码尚未在 Xcode 中编译。已知待验证点见第 6 节。
+
+### 3.4 Web 层
+
+- `scripts/ui/shell-voice-call.js`（壳层 IIFE，无构建依赖）：
+  - 入口：右下角悬浮电话按钮（在抽屉打开、通话层打开时隐藏；不占顶栏）。
+  - 通话层：全屏深色 UI，含网关地址配置、开始按钮；通话中显示状态球、当前状态、路由/静音信息、字幕（历史最近 2 轮 + 当前轮）、静音/扬声器/打断/结束。
+  - 状态机：`idle / connecting / listening / thinking / speaking / interrupted / reconnecting`；半双工在 `asr_final` 关闭采集、`tts_end` + 原生 `playbackDrained` 后恢复；手动打断发送 `interrupt`、原生 `stopPlayback`、进入 450 ms `interrupted` 后回 `listening`。
+  - WebSocket：连接/重连（最多 6 次，500 ms 起指数退避）、`start` 握手、PCM 上行、下行 TTS 推送原生有序队列、`turnId`/`token` 对齐、错误提示、原生事件绑定。
+  - 字幕用 DOM `textContent` 写入（不拼 HTML），流式文本用 rAF 合并更新。
+- `scripts/ui/shell-voice-call.css`：入口、全屏通话、状态球动画、字幕、控制条、安全区适配、低高度屏幕与 `prefers-reduced-motion` 适配。
+- `scripts/apply-shell-ui.mjs`：把 `shell-voice-call.{css,js}` 加入注入清单（因此每次 `dist` 重建后都会自动注入，不手改 dist）。
+- **未改 chat-demo 源码 / 未改 patches**；文本聊天的输入、发送、会话、设置不受影响。
+
+### 3.5 可重复构建
+
+```bash
+# Web：应用 patches（幂等）→ rspack build → 复制到 shell/dist → 注入壳层资源
+node scripts/build-web.mjs
+
+# Android 一条命令：build-web → cap copy android → gradlew assembleDebug → 复制 APK
+node scripts/build-android.mjs
+# 产物：android/app/build/outputs/apk/debug/app-debug.apk
+#       ../DS-Demo-v1.0.8.apk（按 build.gradle 的 versionName 复制）
+```
+
+- 也新增 npm scripts：`build:web`、`build:android`、`gateway`（启动网关）、`gateway:test`。
+- 之前的增量流程仍然可用：`node scripts/apply-shell-ui.mjs` → `node node_modules/@capacitor/cli/bin/capacitor copy android` → `gradlew.bat assembleDebug`。
+
+## 4. 权限与后台配置
+
+### Android
+
+| 权限 | 用途 |
+|---|---|
+| `RECORD_AUDIO` | 原生 `AudioRecord` 采集（运行前请求） |
+| `POST_NOTIFICATIONS` | 前台服务通知可见（Android 13+，不阻塞通话） |
+| `FOREGROUND_SERVICE` / `FOREGROUND_SERVICE_MICROPHONE` | 麦克风前台服务（Android 14+ 必需） |
+| `MODIFY_AUDIO_SETTINGS` | 路由/扬声器切换 |
+| `WAKE_LOCK` | 锁屏时保持采集/播放（partial wake lock，2 小时上限） |
+
+- 前台服务声明：`.voice.VoiceCallService`，`foregroundServiceType="microphone"`；服务在 `onStartCommand` 用 `startForeground(7001, notification, FOREGROUND_SERVICE_TYPE_MICROPHONE)`（API 29+）。
+- 实测：`dumpsys activity services com.dsdemo.shell` 输出 `isForeground=true foregroundId=7001 types=0x00000080`，通知标题 `DS Demo 语音通话`、内容 `正在通话中，点击返回`。
+
+### iOS
+
+- `NSMicrophoneUsageDescription`（语音输入和语音通话）。
+- `UIBackgroundModes`：`audio`、`voip`（按需求加入；`voip` 在 App Store 审核中通常需配合 PushKit，生产建议仅保留 `audio` 或实现 PushKit，见限制）。
+- `NSLocalNetworkUsageDescription`（局域网网关）。
+- `NSAppTransportSecurity`：`NSAllowsArbitraryLoads=true`、`NSAllowsLocalNetworking=true`（开发/局域网用 `ws://`；生产应删掉并改用 `wss://`）。
+- `AVAudioSession`：`playAndRecord` + `voiceChat` + `.allowBluetooth` + `.defaultToSpeaker`；CallKit 激活时重新配置会话。
+- 注意：`cap sync` 会重写 `ios/App/App/capacitor.config.json` 的 `packageClassList`；本项目**不依赖**它（SceneDelegate 运行时注册），所以不会被覆盖。
+
+### 开发阶段的明文放行（重要）
+
+- Android：`android:usesCleartextTraffic="true"` + `WebSettings.setMixedContentMode(MIXED_CONTENT_ALWAYS_ALLOW)`，用于从 `https://localhost` 页面连 `ws://` 网关。**生产应改用 `wss://` 并移除这两处。**
+- iOS：ATS 放行见上。
+- 真机默认网关 `ws://127.0.0.1:8787/ws/voice-chat`，配合 `adb reverse tcp:8787 tcp:8787` 使用；也可在通话页修改为局域网/公网 `wss://` 地址（保存在 `localStorage['dsh.voice.gateway.v1']`）。
+
+## 5. 联调步骤与结果（Android 真机）
+
+### 5.1 自动化测试
+
+```bash
+cd server/voice-gateway
+node --test
+```
+
+结果：**3/3 通过**（VAD 判停/预录/短噪声忽略；WebSocket 全链路 start → audio → asr_partial/final → llm_delta → tts_audio_chunk → tts_end；interrupt 返回 `tts_end reason=interrupted`）。
+
+### 5.2 真机步骤与观察
+
+环境：vivo V2444A（Android 15/API 35），`adb reverse tcp:8787 tcp:8787`，网关 `node src/server.js`（默认 mock providers），App 通过 `node scripts/build-android.mjs` 构建后 `adb install -r`。
+
+| 步骤 | 结果 |
+|---|---|
+| 打开入口 → 开始通话（撤销权限后重新授权） | 系统弹出「“DS Demo”请求使用麦克风」，点「使用应用时允许」后通话正常开始；`POST_NOTIFICATIONS` 随后也变为 granted；状态进入 `listening`，`getState()` 返回 `running:true, captureEnabled:true, speaker:true` |
+| 原生采集与自动判停 | 网关持续收到 40 ms PCM 帧（调试日志约 25 帧/秒）；对着电脑播放的语音/测试音，服务端 VAD 输出 `speech-start` / `speech-end`，并完成 `asr_final → llm_delta → tts_audio_chunk → tts_end`；App 字幕显示 mock ASR 文本和流式回复 |
+| 半双工时序（合成 PCM 注入经 Capacitor native bridge，仅在测试脚本中） | 观测到 `listening(0ms) → thinking(≈740ms) → speaking(≈990–2664ms) → listening(≈4200ms 播放排空后)`；助手字幕完整；native `playbackDrained{token}` 与 `turnId` 对齐 |
+| TTS 播放 | mock TTS 约 20–29 个 100 ms 块；`speaking` 持续到音频排空才回 `listening`；原生 `AudioTrack` 走通信用途流式播放，不是 `<audio>` |
+| 扬声器切换 | 点击扬声器按钮：`setSpeaker(false)` → `speaker:false`；再点 → `speaker:true`；日志中路由在 `bluetooth`（测试机当时连着蓝牙）与 `speaker` 间切换；UI 的 `data-active` 与 meta 文本同步 |
+| 静音/取消静音 | 静音后 `muted:true`，meta 显示「已静音」，采集暂停；取消后恢复 `muted:false` |
+| 手动打断 | 在 `speaking` 点击「打断」：客户端发送 `interrupt`、原生停止播放；UI `speaking → interrupted → listening`（约 480 ms）；网关日志 `turn=<id> interrupted`，并收到 `tts_end reason=interrupted` |
+| 断线重连 | 杀掉并重启网关：客户端自动重连，使用原 `sessionId` 重新 `start`，UI 回到 `listening`；服务端保留已完成对话历史（未完成轮丢弃） |
+| 后台/锁屏（聆听） | 锁屏后 `mWakefulness=Asleep` 持续 6 秒；网关帧计数持续增长（如 5961 → 6965），WebSocket 不断、采集继续；`dumpsys` 显示前台服务 `isForeground=true`，通知存在 |
+| 后台/锁屏（播放） | 在 `speaking` 时锁屏；1.7 秒后 `mWakefulness=Asleep`、`dumpsys audio` 的 `Playback active: true`、UI 仍为 `speaking`；等待后原生播放排空，UI 回到 `listening`（期间 WebView/网关保持事件收发） |
+| 文本聊天不受影响 | 本次未改 chat-demo 源码/补丁；真机打开 App 后原有欢迎页/输入框/设置正常渲染。为避免污染用户会话，语音联调期间未发送新的文本消息 |
+
+### 5.3 复现测试的方法
+
+1. 启动网关：`cd server/voice-gateway && node src/server.js`（无密钥用 mock；需要真实模型时设置 `DEEPSEEK_API_KEY` 并令 `LLM_PROVIDER=deepseek`，ASR/TTS 同理配置）。诊断可加 `VAD_DEBUG=1`。
+2. `adb reverse tcp:8787 tcp:8787`；构建并安装 `node scripts/build-android.mjs` 产出的 APK。
+3. 打开右下角语音入口 → 开始通话 → 允许麦克风 → 对着手机说话，停顿约 0.8 秒自动发送。
+4. 观察 UI 状态与网关日志；点击静音/扬声器/打断/结束。
+5. 后台/锁屏测试：`adb shell input keyevent 26` 锁屏，另开终端观察网关日志的帧数与 `dumpsys audio` 的 `Playback active`；建议同时用 `adb logcat` 检查是否被厂商省电策略杀进程。
+
+> 说明：上述测试中没有真实人工说话；自动判停通过电脑外放语音/测试音和测试用的 PCM 帧注入触发。合成的 PCM 注入走的是**原生事件桥 → Web 层 → WebSocket → 网关 → 原生 TTS 播放**的真实路径，只是替代了麦克风输入；真实麦克风采集也持续被网关接收（帧计数）。
+
+## 6. 已知限制
+
+1. **iOS 尚未编译与真机验证**。本机没有 macOS/Xcode；`VoiceAudioEngine.swift` / `VoiceCallPlugin.swift` 是照 Capacitor 8 与 iOS 15+ API 编写的，可能有编译细节需在 Xcode 修正。特别是 CallKit + AVAudioSession 激活时序、Swift 并发/生命周期、`cap sync` 后 `SceneDelegate` 注册是否生效，需要真机确认。
+2. **iOS 后台/锁屏**：请求了 `audio` + `voip` 后台模式并做了 CallKit/AVAudioSession 桥接，但 WKWebView 后台网络/JS 是否持续、VoIP 模式是否满足 App Store，都未验证；生产建议评估 native WebSocket 或仅保留 `audio` + CallKit 的本地通话界面。`voip` 后台模式若无 PushKit 可能被审核拒绝。
+3. **WebView 后台定时器节流**：Android 锁屏时 JS `setTimeout` 被明显节流（实测 CDP 注入循环卡住）。正常语音的采集帧、WebSocket 消息、原生播放完成事件是事件驱动的，不受影响；但**重连退避、450 ms 打断提示、rAF 字幕更新**等依赖定时器/渲染的代码可能延迟。断线重连在锁屏时有延迟甚至要等亮屏（重连逻辑仍会执行）。
+4. **未做自动 barge-in**：半双工，播放时麦克风关闭；需要用户点「打断」。协议已预留 `interrupt`，客户端/服务端处理就绪；自动语音检测打断需要全双工 + 回声消除，未实现。
+5. **真实 ASR/TTS 适配器未在真机验证**，仅实现并做了静态/单元级校验；真实 ASR 只在下发 `asr_final` 时返回结果，没有 partial。真实 TTS 固定 24 kHz PCM（OpenAI `response_format:"pcm"`），其他采样率需要服务端重采样或扩展原生。
+6. **TTS 延迟**：LLM 全文生成完才开始合成（句级流式 TTS 未做），mock 可接受，生产体验会偏慢。
+7. **安全**：MVP 无鉴权、无 TLS 终止、无速率限制；Android 开发构建开启 cleartext + WebView mixed-content，iOS ATS 放行。生产必须改 `wss://`、加 token 校验、收敛 ATS/cleartext。
+8. **服务端会话仅在内存**：服务端重启/30 分钟过期后重连不保留上下文；mock TTS 是提示音而非真实语音；mock ASR 是固定演示台词（不识别真实说话内容）；真实 STT 需接 `ASR_PROVIDER=openai` 或扩展其他适配器。
+9. **Android 蓝牙路由**：测试机连接蓝牙时，初始 `setCommunicationDevice(speaker)` 时序可能短暂仍走蓝牙，已加 400 ms 重应用 + 路由变更回调；极端厂商 ROM 行为仍需验证。`VOICE_RECOGNITION` 在部分机型可能与系统通话音质/通路不同，当前以 ASR 可用性优先。
+10. **Android 后台被厂商杀进程**：依赖麦克风 FGS + partial wake lock，但未处理电池优化白名单/自启动；vivo 等 ROM 在极端省电下仍可能终止。
+11. **iOS 麦克风权限文案与本地网络提示**已配置；首启引导与设置页没有语音通话开关，入口只有右下角悬浮按钮（未请求新增设置项）。
+12. **版本号未变**：仍为 1.0.8 / 108；是否升版与发布待用户决定。
+
+## 7. 后续建议（优先级）
+
+1. 找一台 Mac，用 Xcode 编译 iOS 目标，重点验证 Swift 编译、CallKit、AVAudioSession 路由、后台音频与锁屏续播；决定是否保留 `voip` 后台模式。
+2. Android 真机上用人工说话做一次 10 轮以上回归，调 `VAD_THRESHOLD` / `VAD_SILENCE_MS`（当前阈值 0.018 对远场小音量略敏感，短噪声会用空 `asr_partial` 清字幕）。
+3. 生产化：`wss://` + token、移除 cleartext/ATS 放行、原生后台 WebSocket 的备选方案、句级流式 TTS、自动打断。
+4. 为 iOS 增加 Mac CI 编译检查；为 Web 层可尝试用 Capacitor 插件测试或 Android instrumentation 覆盖状态机。

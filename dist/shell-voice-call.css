@@ -1,0 +1,590 @@
+/* 语音通话入口与全屏通话 UI（由 apply-shell-ui.mjs 注入） */
+
+.dsh-voice-entry {
+  position: fixed;
+  right: 14px;
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 86px);
+  z-index: 690;
+  width: 52px;
+  height: 52px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #1fc79a, #0b9270);
+  color: #fff;
+  box-shadow: 0 8px 22px rgba(8, 90, 68, 0.35), 0 2px 6px rgba(0, 0, 0, 0.18);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.dsh-voice-entry:active {
+  transform: scale(0.94);
+  box-shadow: 0 4px 12px rgba(8, 90, 68, 0.3);
+}
+
+.dsh-voice-entry-hidden {
+  display: none !important;
+}
+
+/* ------------------------------------------------------------------------- */
+/* 全屏通话层（覆盖设置弹窗、抽屉等一切页面内容）                             */
+/* ------------------------------------------------------------------------- */
+
+.dsh-voice {
+  position: fixed;
+  inset: 0;
+  z-index: 3000;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  padding: calc(env(safe-area-inset-top, 0px) + 12px) 18px calc(env(safe-area-inset-bottom, 0px) + 14px);
+  overflow: hidden;
+  background:
+    radial-gradient(120% 70% at 50% 0%, rgba(28, 122, 100, 0.55) 0%, rgba(7, 34, 29, 0.2) 55%, rgba(4, 16, 13, 0) 100%),
+    linear-gradient(180deg, #09211c 0%, #051512 55%, #030e0c 100%);
+  color: #eafbf5;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+.dsh-voice[hidden],
+.dsh-voice [hidden] {
+  display: none !important;
+}
+
+.dsh-voice-top {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 44px;
+}
+
+.dsh-voice-brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+
+.dsh-voice-brand-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #39e0b0;
+  box-shadow: 0 0 0 4px rgba(57, 224, 176, 0.14);
+}
+
+.dsh-voice-badge {
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: #9dc9bb;
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+}
+
+.dsh-voice-close {
+  width: 40px;
+  height: 40px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.08);
+  color: #d9f5ec;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.dsh-voice-close:active {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.dsh-voice-error {
+  flex-shrink: 0;
+  margin: 8px 0 2px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 110, 110, 0.34);
+  background: rgba(255, 92, 92, 0.14);
+  color: #ffdada;
+  font-size: 13px;
+  line-height: 1.55;
+  word-break: break-word;
+}
+
+/* ------------------------------------------------------------------------- */
+/* 未开始通话：网关配置 + 开始                                                */
+/* ------------------------------------------------------------------------- */
+
+.dsh-voice-idle {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 12px 4px;
+  text-align: center;
+  -webkit-overflow-scrolling: touch;
+}
+
+.dsh-voice-idle-icon {
+  width: 76px;
+  height: 76px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  color: #06231c;
+  background: linear-gradient(135deg, #6cf2c8, #16b088);
+  box-shadow: 0 12px 36px rgba(25, 176, 136, 0.35);
+}
+
+.dsh-voice-idle h2 {
+  margin: 4px 0 0;
+  font-size: 24px;
+  font-weight: 650;
+  letter-spacing: 0.01em;
+}
+
+.dsh-voice-desc {
+  margin: 0;
+  max-width: 340px;
+  color: #a6cabe;
+  font-size: 13.5px;
+  line-height: 1.75;
+}
+
+.dsh-voice-field-label {
+  width: 100%;
+  max-width: 420px;
+  margin-top: 6px;
+  text-align: left;
+  color: #8fb9ad;
+  font-size: 12px;
+  letter-spacing: 0.02em;
+}
+
+.dsh-voice-gateway {
+  width: 100%;
+  max-width: 420px;
+  box-sizing: border-box;
+  padding: 12px 13px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.065);
+  color: #f2fffb;
+  font-size: 13px;
+  line-height: 1.4;
+  outline: none;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+.dsh-voice-gateway:focus {
+  border-color: rgba(64, 224, 178, 0.7);
+  background: rgba(255, 255, 255, 0.09);
+}
+
+.dsh-voice-gateway:disabled {
+  opacity: 0.6;
+}
+
+.dsh-voice-gateway-hint {
+  width: 100%;
+  max-width: 420px;
+  margin: -4px 0 2px;
+  text-align: left;
+  color: #7ba397;
+  font-size: 11.5px;
+  line-height: 1.65;
+}
+
+.dsh-voice-gateway-hint code {
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #b7e9da;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 10.5px;
+}
+
+.dsh-voice-start {
+  width: 100%;
+  max-width: 420px;
+  height: 50px;
+  margin-top: 4px;
+  border: 0;
+  border-radius: 16px;
+  background: linear-gradient(135deg, #27d2a1, #0f9f7a);
+  color: #031712;
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  box-shadow: 0 10px 28px rgba(18, 154, 119, 0.35);
+}
+
+.dsh-voice-start:active {
+  transform: scale(0.985);
+}
+
+.dsh-voice-start:disabled {
+  opacity: 0.65;
+}
+
+/* ------------------------------------------------------------------------- */
+/* 通话中：状态球 / 字幕 / 控制条                                             */
+/* ------------------------------------------------------------------------- */
+
+.dsh-voice-call {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.dsh-voice-stage {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 4px 0 2px;
+}
+
+.dsh-voice-orb {
+  position: relative;
+  width: 122px;
+  height: 122px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 14px;
+}
+
+.dsh-voice-ring {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: radial-gradient(circle at 34% 28%, #7df5d1 0%, #1bb98f 46%, #0a6e56 100%);
+  box-shadow: 0 16px 46px rgba(22, 172, 134, 0.35);
+  transition: filter 0.3s ease, opacity 0.3s ease;
+}
+
+.dsh-voice-ring::after {
+  content: "";
+  position: absolute;
+  inset: -11px;
+  border-radius: 50%;
+  border: 1px solid rgba(112, 240, 199, 0.34);
+  opacity: 0;
+  animation: dsh-voice-ripple 2.4s ease-out infinite;
+}
+
+.dsh-voice-bars {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 42px;
+}
+
+.dsh-voice-bars i {
+  display: block;
+  width: 5px;
+  height: 34px;
+  border-radius: 4px;
+  background: #04241c;
+  transform-origin: center;
+  animation: dsh-voice-bar 1s ease-in-out infinite alternate;
+}
+
+.dsh-voice-bars i:nth-child(1) { animation-delay: -0.7s; height: 20px; }
+.dsh-voice-bars i:nth-child(2) { animation-delay: -0.35s; height: 30px; }
+.dsh-voice-bars i:nth-child(3) { animation-delay: -0.9s; height: 38px; }
+.dsh-voice-bars i:nth-child(4) { animation-delay: -0.15s; height: 30px; }
+.dsh-voice-bars i:nth-child(5) { animation-delay: -0.55s; height: 20px; }
+
+.dsh-voice[data-state="listening"] .dsh-voice-ring::after {
+  animation-duration: 2.2s;
+}
+
+.dsh-voice[data-state="thinking"] .dsh-voice-ring {
+  filter: hue-rotate(-18deg) brightness(0.95);
+}
+
+.dsh-voice[data-state="thinking"] .dsh-voice-ring::after {
+  animation-duration: 1.15s;
+  border-color: rgba(255, 214, 128, 0.42);
+}
+
+.dsh-voice[data-state="thinking"] .dsh-voice-bars i {
+  animation-duration: 0.55s;
+}
+
+.dsh-voice[data-state="speaking"] .dsh-voice-ring {
+  filter: hue-rotate(28deg) brightness(1.05);
+}
+
+.dsh-voice[data-state="speaking"] .dsh-voice-ring::after {
+  animation-duration: 1.7s;
+  border-color: rgba(131, 238, 255, 0.45);
+}
+
+.dsh-voice[data-state="speaking"] .dsh-voice-bars i {
+  animation-duration: 0.42s;
+}
+
+.dsh-voice[data-state="interrupted"] .dsh-voice-ring {
+  filter: saturate(0.55) brightness(0.9);
+}
+
+.dsh-voice[data-state="interrupted"] .dsh-voice-bars i,
+.dsh-voice[data-state="reconnecting"] .dsh-voice-bars i,
+.dsh-voice[data-state="connecting"] .dsh-voice-bars i {
+  animation-play-state: paused;
+  opacity: 0.4;
+}
+
+.dsh-voice[data-state="interrupted"] .dsh-voice-ring::after,
+.dsh-voice[data-state="reconnecting"] .dsh-voice-ring::after,
+.dsh-voice[data-state="connecting"] .dsh-voice-ring::after {
+  animation: none;
+  opacity: 0;
+}
+
+.dsh-voice[data-state="reconnecting"] .dsh-voice-ring,
+.dsh-voice[data-state="connecting"] .dsh-voice-ring {
+  filter: saturate(0.6) brightness(0.85);
+}
+
+.dsh-voice-state {
+  font-size: 19px;
+  font-weight: 650;
+  letter-spacing: 0.015em;
+  color: #f2fffb;
+}
+
+.dsh-voice-meta {
+  margin-top: 5px;
+  font-size: 12px;
+  color: #85b3a5;
+}
+
+.dsh-voice-transcript {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 13px;
+  border-radius: 18px;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  background: rgba(255, 255, 255, 0.045);
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+}
+
+.dsh-voice-transcript::-webkit-scrollbar {
+  display: none;
+}
+
+.dsh-voice-turn {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.dsh-voice-turn.is-past {
+  opacity: 0.62;
+  padding-bottom: 10px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.dsh-voice-line {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.dsh-voice-who {
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: #7bae9f;
+}
+
+.dsh-voice-line.user .dsh-voice-who {
+  color: #6fe0bb;
+}
+
+.dsh-voice-line.assistant .dsh-voice-who {
+  color: #8bd5f2;
+}
+
+.dsh-voice-line p {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.68;
+  color: #f0fdf8;
+  word-break: break-word;
+  white-space: pre-wrap;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+.dsh-voice-line.user p {
+  color: #cff7e9;
+}
+
+.dsh-voice-line p.is-placeholder {
+  color: rgba(233, 255, 248, 0.36);
+}
+
+.dsh-voice-empty {
+  margin: auto 0;
+  padding: 22px 0;
+  text-align: center;
+  color: #6f9b8d;
+  font-size: 13px;
+}
+
+.dsh-voice-controls {
+  flex-shrink: 0;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 12px;
+  padding: 4px 0 2px;
+}
+
+.dsh-voice-ctrl {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  min-width: 62px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #c7ebe0;
+  font-family: inherit;
+  font-size: 11px;
+  line-height: 1.2;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.dsh-voice-ctrl svg {
+  box-sizing: border-box;
+  width: 52px;
+  height: 52px;
+  padding: 14px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.075);
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.dsh-voice-ctrl:active svg {
+  background: rgba(255, 255, 255, 0.15);
+}
+
+.dsh-voice-ctrl:disabled {
+  opacity: 0.34;
+  cursor: default;
+}
+
+.dsh-voice-ctrl[data-active="true"] svg {
+  color: #7ff5d2;
+  border-color: rgba(64, 215, 173, 0.55);
+  background: rgba(47, 211, 166, 0.18);
+}
+
+.dsh-voice-ctrl[data-role="mute"][data-active="true"] svg {
+  color: #ffc08a;
+  border-color: rgba(255, 158, 84, 0.5);
+  background: rgba(255, 158, 84, 0.16);
+}
+
+.dsh-voice-ctrl.is-end svg {
+  color: #fff;
+  border-color: #d94449;
+  background: #e5484d;
+}
+
+.dsh-voice-ctrl.is-end:active svg {
+  background: #c73b40;
+}
+
+/* ------------------------------------------------------------------------- */
+/* 动画                                                                       */
+/* ------------------------------------------------------------------------- */
+
+@keyframes dsh-voice-ripple {
+  0% {
+    transform: scale(0.92);
+    opacity: 0.55;
+  }
+  70% {
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1.22);
+    opacity: 0;
+  }
+}
+
+@keyframes dsh-voice-bar {
+  from {
+    transform: scaleY(0.32);
+  }
+  to {
+    transform: scaleY(1);
+  }
+}
+
+@media (max-height: 640px) {
+  .dsh-voice-orb {
+    width: 96px;
+    height: 96px;
+    margin-bottom: 10px;
+  }
+
+  .dsh-voice-bars i {
+    height: 26px;
+  }
+
+  .dsh-voice-stage {
+    padding-top: 0;
+  }
+
+  .dsh-voice-state {
+    font-size: 17px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dsh-voice-ring::after,
+  .dsh-voice-bars i {
+    animation: none !important;
+  }
+}

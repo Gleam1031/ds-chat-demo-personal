@@ -29,6 +29,7 @@ const ASSETS = [
   { css: 'shell-file-viewer.css', js: 'shell-file-viewer.js' },
   { css: 'shell-auto-read.css', js: 'shell-auto-read.js' },
   { css: 'shell-console.css', js: 'shell-console.js' },
+  { css: 'shell-voice-call.css', js: 'shell-voice-call.js' },
 ];
 
 if (!fs.existsSync(path.join(dist, 'index.html'))) {

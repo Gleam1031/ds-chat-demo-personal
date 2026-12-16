@@ -67,6 +67,20 @@
 	<key>UIViewControllerBasedStatusBarAppearance</key>
 	<true/>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>用于语音输入：把你说的话转成文字后发送给 DeepSeek。</string>
+	<string>用于语音输入和语音通话：把你说的话发送给 DeepSeek，并播放语音回复。</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>用于在开发和局域网环境中连接语音网关。</string>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>audio</string>
+		<string>voip</string>
+	</array>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsArbitraryLoads</key>
+		<true/>
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+	</dict>
 </dict>
 </plist>

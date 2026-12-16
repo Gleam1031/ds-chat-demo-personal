@@ -8,6 +8,10 @@
     "open:android": "cap open android",
     "open:ios": "cap open ios",
     "apk": "cd android && gradlew.bat assembleDebug",
+    "build:web": "node scripts/build-web.mjs",
+    "build:android": "node scripts/build-android.mjs",
+    "gateway": "node server/voice-gateway/src/server.js",
+    "gateway:test": "cd server/voice-gateway && node --test",
     "scan:secrets": "node scripts/scan-secrets.mjs"
   },
   "keywords": [],

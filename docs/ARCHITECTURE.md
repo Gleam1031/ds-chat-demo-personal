@@ -128,6 +128,31 @@ rspack build (chat-demo) → dist/ → 拷到 deepseek-shell/dist
   - 长按 ≥ 450ms 抬起（`LONG_PRESS_MS`）、按下后移动超过 10px（拖选/滚动）、`pointercancel`、`contextmenu`（长按复制/全选菜单）、按下时已有文字选区；
   - 点击链接、按钮（代码块复制、mermaid 切换）、输入框、搜索行等交互元素（`INTERACTIVE_SELECTOR`；搜索行与「查看全部」自身 `stopPropagation`）。
 
+### 2.6 语音通话（新增，未发版）
+
+半双工语音通话链路：**原生采集 → Web 层状态机/WebSocket → 服务端 VAD + ASR → DeepSeek LLM → TTS → 原生播放**。
+
+```
+壳层注入 scripts/ui/shell-voice-call.{js,css}
+  · 悬浮入口 + 全屏通话 UI + 字幕
+  · 状态机 idle/connecting/listening/thinking/speaking/interrupted/reconnecting
+  · WebSocket /ws/voice-chat 信令 + PCM 转发 + 断线重连
+        │  (window.Capacitor.Plugins.VoiceCall)
+        ▼
+Android: VoiceCallPlugin + VoiceAudioEngine + VoiceCallService（麦克风 FGS）
+iOS:     VoiceCallPlugin.swift + VoiceAudioEngine.swift（AVAudioEngine + CallKit）
+        │
+        ▼
+server/voice-gateway（Node + ws）
+  · 服务端能量 VAD 判停；半双工（thinking/speaking 期间丢弃上行）
+  · mock ASR/LLM/TTS 默认；可切 DeepSeek LLM + OpenAI 兼容 ASR/TTS
+```
+
+- 上行 16 kHz mono s16le，40 ms/帧 base64；下行 24 kHz mono s16le。
+- `asr_final` 后客户端立即关闭原生采集；`tts_end` 后等原生 `playbackDrained{token}` 才恢复聆听。
+- 手动“打断”按钮发送 `interrupt`，原生停止播放并回到 `listening`；自动 barge-in 仅预留协议。
+- 详细契约：[VOICE-CALL-PROTOCOL.md](./VOICE-CALL-PROTOCOL.md)；实施/测试记录：[VOICE-CALL.md](./VOICE-CALL.md)。
+
 ---
 
 ## 三、端口
@@ -136,11 +161,12 @@ rspack build (chat-demo) → dist/ → 拷到 deepseek-shell/dist
 
 ### 3.1 网络端口
 
-**生产 APK 不监听任何端口**，也不开放局域网服务；唯一出站是 `api.deepseek.com:443`（HTTPS），无明文流量要求。
+**生产 APK 不监听任何端口**，也不开放局域网服务；文本聊天的唯一出站是 `api.deepseek.com:443`（HTTPS）。语音通话（未发版）额外可选连接自建语音网关（开发默认 `ws://127.0.0.1:8787/ws/voice-chat`，生产应为 `wss://`）。
 
 | 端口 | 谁在用 | 用途 | 是否随 APK 发布 |
 |---|---|---|---|
-| **443** | 应用 → 云端 | HTTPS 全部接口 | 是（唯一出站） |
+| **443** | 应用 → 云端 | HTTPS 全部接口 | 是（文本聊天唯一出站） |
+| **8787** | 语音网关（`server/voice-gateway`） | `/ws/voice-chat` 语音通话（开发/自建服务端） | 否（需单独部署） |
 | 8090 | `rspack serve`（开发） | Web 开发服务器 | 否 |
 | 8799 | 本地 mock 服务 | 联调/自动化测试时替代云端 API | 否（临时脚本） |
 | 8099 | 本地静态服务 | 无头浏览器里跑 `dist` | 否（临时脚本） |
@@ -311,6 +337,8 @@ event: message_stop
 TTS 服务端会过滤代码块、表格、引用标记与长公式；同一消息再次点击即停止（`toggleReadAloud`）。
 自动朗读（v1.0.4）在回复 `status === 'done'` 且未被中断时自动触发一次。
 
+实时语音通话（未发版）不走上表接口，而是经自建网关闭环：`/ws/voice-chat` 上行 16 kHz PCM、下行 24 kHz TTS PCM，详见 [VOICE-CALL-PROTOCOL.md](./VOICE-CALL-PROTOCOL.md)。
+
 ---
 
 ## 七、值得注意的工程约束
@@ -325,3 +353,4 @@ TTS 服务端会过滤代码块、表格、引用标记与长公式；同一消�
 | 7 | 无自有后端：所有 Key 校验、限流、计费都由 `api.deepseek.com` 侧承担 |
 | 8 | **样式重算成本**：`.frame` 是整棵 UI 的挂载点，长会话有 1.5 万+ 元素。锚在 `.frame` 上的 `:has()` 选择器、以及写在 `.frame` 上的 CSS 自定义属性，都会让整棵子树重算样式——实测每次按键 +110~160ms、弹键盘 +899ms。壳层因此改用「class + `dsh:drawer` 事件」，视口尺寸改用内联 `height/top`。新增壳层样式时**不要**在 `.frame` 上写自定义属性，也不要用 `:has()` 锚它 |
 | 9 | **消息列表窗口化**：默认只渲染会话开头 2 轮 + 最近 64 轮，向上滚动按 32 轮/块展开。请求上下文、控制台统计、压缩上下文始终从完整 `getVisibleMessages(session)` 计算，**不要**从渲染后的消息切片推上下文 |
+| 10 | **语音通话**：WAV/播放全程走原生插件，Web 只做 UI/状态机/WS；壳层注入 `shell-voice-call.*`，不改 chat-demo 源码。半双工时 `asr_final` 后立即关闭采集、`tts_end`+原生 `playbackDrained{token}` 后才恢复。开发构建为 `ws://` 放开了 Android cleartext/WebView mixed-content 与 iOS ATS，**生产必须改 `wss://` 并移除**；iOS 尚未编译验证 |

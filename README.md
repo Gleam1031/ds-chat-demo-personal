@@ -204,6 +204,23 @@ chat-demo 用 `blob:` URL 打开附件，而 Capacitor 的 WebView 既不能把 
 **⑩ 修复：手机端回车不能换行**
 
 以前回车键同时也是发送键，手机上根本没法打换行。现在**手机端回车（含软键盘上的发送键）只换行**，发送统一走右下角按钮；桌面端仍是 Enter 发送、Shift+Enter 换行。输入框会跟着行数自动长高。
+
+## 语音通话（开发中，尚未发布）
+
+在 v1.0.8 的壳上新增了半双工语音通话：右下角绿色电话入口 → 全屏通话层。说话停顿后自动发送，DeepSeek（经自建语音网关）回答并实时显示字幕、由原生播放 TTS；支持静音、扬声器/听筒切换、手动打断、断线重连，Android 用麦克风前台服务支持后台/锁屏。iOS 已实现 AVAudioEngine + CallKit 代码，但尚未在 Xcode 编译/真机验证。
+
+- 协议与原生插件契约：[docs/VOICE-CALL-PROTOCOL.md](docs/VOICE-CALL-PROTOCOL.md)
+- 实施计划、真机测试结果与已知限制：[docs/VOICE-CALL.md](docs/VOICE-CALL.md)
+- 本地 mock 网关（无需密钥）：
+
+```bash
+cd server/voice-gateway
+node src/server.js        # ws://0.0.0.0:8787/ws/voice-chat，默认 mock ASR/LLM/TTS
+```
+
+- Android 真机先做 `adb reverse tcp:8787 tcp:8787`，App 内默认网关地址即 `ws://127.0.0.1:8787/ws/voice-chat`；也可以填 `wss://` 地址。当前为开发阶段放开了 clear-text/mixed-content，生产必须改 `wss://` 并移除放行配置。
+- 真实模型：网关设置 `DEEPSEEK_API_KEY` 并设 `LLM_PROVIDER=deepseek`；真实 ASR/TTS 可用 `ASR_PROVIDER=openai`、`TTS_PROVIDER=openai` 并配置相应 key（见 `server/voice-gateway/.env.example`）。
+
 ## 填入 API Key
 
 首次启动会先显示上面的**引导页**：照着三步去官网拿 Key，回来粘贴进输入框即可；点「稍后再说」则会落到官方 demo 自带的「设置」面板，那里同样有输入框。
@@ -229,6 +246,13 @@ gradlew.bat assembleDebug        # macOS/Linux 用 ./gradlew assembleDebug
 ```
 
 装到设备：`adb install -r app-debug.apk`。
+
+一条命令的可重复构建（会重新构建 chat-demo、注入壳层 UI、同步并打 APK，同时复制到 `../DS-Demo-v<versionName>.apk`）：
+
+```bash
+node scripts/build-android.mjs
+# 只重建 Web / dist：node scripts/build-web.mjs
+```
 
 > 本机环境说明（2026-11-16 已配置完成）：JDK 21（`C:\Android\jdk-21`，Microsoft OpenJDK 21.0.13）与 Android SDK（`C:\Android\Sdk`，platform-tools 37.0.1 / build-tools 36.0.0 / platform android-36）已安装并持久化到用户环境变量。`gradlew.bat assembleDebug` 已实测通过，产物 `app-debug.apk` 5.89 MB（`com.deepseek.shell`，minSdk 24 / targetSdk 36）。Android Studio 未安装，仅命令行构建可用。
 

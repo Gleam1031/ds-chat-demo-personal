@@ -1,0 +1,18 @@
+{
+  "name": "ds-voice-gateway",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "DS Demo voice call gateway: WebSocket /ws/voice-chat (ASR -> LLM -> TTS, server VAD).",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "ws": "^8.23.2"
+  }
+}
