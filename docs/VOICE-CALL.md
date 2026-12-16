@@ -105,7 +105,7 @@ test/gateway.test.js    WebSocket 全链路 + interrupt 集成测试
 - `scripts/ui/shell-voice-call.css`：全屏通话、状态球动画、字幕、控制条、安全区适配、低高度屏幕与 `prefers-reduced-motion` 适配。
 - `scripts/apply-shell-ui.mjs`：把 `shell-voice-call.{css,js}` 加入注入清单（因此每次 `dist` 重建后都会自动注入，不手改 dist）。
 - 输入栏「+」附件面板（通过 `patches/0001` 改 chat-demo 源码，`ChatInput.tsx` + `ChatInput.module.css`）：点「+」时先收起键盘，在输入栏下方展开整宽面板，四宫格卡片为「拍摄 / 相册 / 语音通话 / 文件」。图标和标签都在同一圆角卡片内，图案面积缩小（图标 20px，卡片约 80×66px @360 宽）以增大留白；配色按参考图：浅色面板 `#ffffff` / 卡片 `#f5f5f5` / 黑字，深色面板 `#0f0f0f` / 卡片 `#3c3c3c` / 浅字 `#f2f2f2`。
-- 面板动画：高度折叠（`grid-template-rows` 0fr↔1fr，240ms）+ 面板淡入/上移，卡片按压有缩放反馈，`prefers-reduced-motion` 关闭动画。展开/收起时保留面板 DOM（`visibility` / `aria-hidden` / `tabIndex` 同步），关闭动画结束后再恢复输入区下方提示语。点击面板外、输入框聚焦、再次点「+」或选择任一项时收起。
+- 面板动画（性能版）：面板 `position: fixed` 贴合视口底部，展开/收起只动 `transform`/`opacity`（0.26s，`cubic-bezier(0.22,0.61,0.36,1)`），输入栏用同步 `translate3d` 上移；上移距离在打开时按「输入栏底边 + 面板高度 + 8px - 视口高度」计算（并监听 resize），**不逐帧改变布局高度**、**不写 `<html>` 属性**（避免长会话整棵 DOM 重算样式）。提示语保留在布局中，被固定面板遮挡，面板收起后自然露出（不再用全局属性隐藏）。卡片按压有缩放反馈，`prefers-reduced-motion` 下关闭动画。展开/收起时保留面板 DOM，`visibility` / `aria-hidden` / `tabIndex` 同步；点击面板外、输入框聚焦、再次点「+」或选择任一项时收起。
 - 相册：新增隐藏 `<input type="file" accept="image/*" multiple>` 与 `albumInputRef`，选图后走原有 `acceptFiles` → 附件上传/预览链路；「拍摄」仍是 `capture="environment"` 的相机 input，「文件」仍是通用文件选择。相机与文件的 IconButton 从工具行移除（保留原隐藏 input、上传与附件逻辑）；空输入时右侧只显示语音输入与「+」，有文字/附件/生成中才显示发送/停止；新增 `IconAlbumOutline16`、`IconPlusCircleOutline16`、`IconPhoneOutline16` 与 i18n `album`（同时将 `takePhoto`/`uploadFile` 文案改为「拍摄」/「文件」）。
 - 语音通话本体与全屏 UI 仍为壳层注入；文本聊天的输入、发送、附件、会话与设置逻辑未改。
 
@@ -182,10 +182,10 @@ node --test
 | 后台/锁屏（聆听） | 锁屏后 `mWakefulness=Asleep` 持续 6 秒；网关帧计数持续增长（如 5961 → 6965），WebSocket 不断、采集继续；`dumpsys` 显示前台服务 `isForeground=true`，通知存在 |
 | 后台/锁屏（播放） | 在 `speaking` 时锁屏；1.7 秒后 `mWakefulness=Asleep`、`dumpsys audio` 的 `Playback active: true`、UI 仍为 `speaking`；等待后原生播放排空，UI 回到 `listening`（期间 WebView/网关保持事件收发） |
 | 文本聊天不受影响 | 输入栏布局调整只移动了相机/文件/语音通话入口并条件显示发送按钮；原有隐藏 input、上传、草稿、发送与设置逻辑未改；真机打开 App 后欢迎页/输入框/设置正常渲染。为避免污染用户会话，语音联调期间未发送新的文本消息 |
-| 「+」附件面板 | 空输入时右侧只显示语音输入与「+」；点「+」后输入栏下方展开整宽面板（wrap 高 102 CSS px，含 8px 上间距；面板本体 360×94），四项为「拍摄 / 相册 / 语音通话 / 文件」。点「文件」打开系统文档选择器（`com.android.documentsui/.picker.PickActivity`）；点「拍摄」打开系统相机（`com.android.camera/.CameraActivity`）；点「相册」打开系统照片选择器（`com.android.providers.media.module/...PhotoPickerGetContentActivity`，系统 UI 显示「照片 / 相册」）；点「语音通话」打开全屏通话层。各选择器返回后输入栏恢复 |
-| 键盘/收起 | 键盘打开（WebView 高度 448 CSS px）时点「+」，键盘收起（`innerHeight` 回到 724）并在输入栏下方展开面板；面板打开时输入区下方提示语隐藏，关闭后恢复。点击/聚焦输入框会收起面板；点击消息区域（面板外）也会收起 |
+| 「+」附件面板 | 空输入时右侧只显示语音输入与「+」；点「+」后面板固定贴合视口底部（360×94 CSS px），输入栏上移 74px 后与面板保留 8px 间距，四项为「拍摄 / 相册 / 语音通话 / 文件」。点「文件」打开系统文档选择器（`com.android.documentsui/.picker.PickActivity`）；点「拍摄」打开系统相机（`com.android.camera/.CameraActivity`）；点「相册」打开系统照片选择器（`com.android.providers.media.module/...PhotoPickerGetContentActivity`，系统 UI 显示「照片 / 相册」）；点「语音通话」打开全屏通话层。各选择器返回后输入栏恢复 |
+| 键盘/收起 | 键盘打开（WebView 高度 448 CSS px）时点「+」，键盘收起（`innerHeight` 回到 724）并在输入栏下方展开面板；输入栏上移量仍为 74px、面板仍为 360×94（说明偏移计算不依赖键盘高度）。提示语保留原位、被面板遮挡，面板收起后露出。点击/聚焦输入框会收起面板；点击消息区域（面板外）也会收起 |
 | 面板外观/配色 | 手机上面板铺满屏幕宽度；卡片为 80×66 CSS px、图标 20px、图标与标签同在卡片内。实测样式：浅色面板 `rgb(255,255,255)`、卡片 `rgb(245,245,245)`、文字 `rgb(0,0,0)`；深色面板 `rgb(15,15,15)`、卡片 `rgb(60,60,60)`、文字 `rgb(242,242,242)`，与参考图取色一致 |
-| 展开/收起动画 | 高度采样（约 35ms 一次）：19.4 → 52.8 → 74.9 → 92.4 → 98.1 → 101 → 102 CSS px；关闭反向折叠 102 → 64.7 → … → 0。首页 360px 宽下 rAF 29 帧：平均 16.7ms、p95 16.7ms、最大 16.8ms；关闭动画结束后提示语恢复显示 |
+| 展开/收起动画 | 面板固定贴底，动画期间高度恒为 94 CSS px、输入栏根高度恒为 106px（不再逐帧改布局）。展开采样（约 35ms）：面板 top 724 → 692 → 667 → 651 → 638 → 633 → 631 → 630，输入栏底边 696 → 671 → 651 → 639 → 628 → 625 → 623 → 622；收起反向 630 → 662 → 687 → 703 → 713 → 719 → 722 → 724。首页 360px 宽 rAF：展开 29 帧平均 16.7ms / p95 16.7ms / 最大 16.7ms；收起 27 帧平均 16.7ms / p95 16.8ms / 最大 16.8ms |
 | 有内容时 | 输入文字后右侧变为「语音输入 / + / 发送（生成中为停止）」；清空草稿后发送按钮消失，恢复「语音输入 / +」 |
 
 ### 5.3 复现测试的方法

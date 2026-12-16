@@ -70,7 +70,7 @@
 ```
 chat-demo/        上游源码。所有定制改动都通过补丁记录，不直接依赖工作区改动
 deepseek-shell/   壳工程：dist（webDir）、Android 工程、壳层脚本、补丁、文档
-  patches/0001-chat-demo-customizations.patch   ← 唯一的上游改动入口（207.5 KB，51 文件 +4544/−231）
+  patches/0001-chat-demo-customizations.patch   ← 唯一的上游改动入口（208.7 KB，51 文件 +4539/−219）
   scripts/ui/shell-*.js|css                     ← 壳层注入
   scripts/apply-shell-ui.mjs                    ← 注入 + 生成第三方许可清单
 ```
@@ -148,7 +148,7 @@ server/voice-gateway（Node + ws）
   · mock ASR/LLM/TTS 默认；可切 DeepSeek LLM + OpenAI 兼容 ASR/TTS
 ```
 
-- 点输入栏右下角「+」展开微信式四宫格附件面板（拍摄 / 相册 / 语音通话 / 文件）；卡片内图标 20px + 标签，按参考图取色（浅色 `#ffffff/#f5f5f5/#000`，深色 `#0f0f0f/#3c3c3c/#f2f2f2`），带 240ms 高度+淡入动画。选择「语音通话」后由 `dsh:voice:open` 事件打开全屏通话层（不再使用悬浮按钮）。相册通过 `accept="image/*" multiple` 的隐藏 input 复用现有附件上传链路。
+- 点输入栏右下角「+」展开微信式四宫格附件面板（拍摄 / 相册 / 语音通话 / 文件）；卡片内图标 20px + 标签，按参考图取色（浅色 `#ffffff/#f5f5f5/#000`，深色 `#0f0f0f/#3c3c3c/#f2f2f2`），展开/收起用 260ms `transform`/`opacity` 动画（面板固定贴底，输入栏同步 translateY 上移，不逐帧改布局）。选择「语音通话」后由 `dsh:voice:open` 事件打开全屏通话层（不再使用悬浮按钮）。相册通过 `accept="image/*" multiple` 的隐藏 input 复用现有附件上传链路。
 - 上行 16 kHz mono s16le，40 ms/帧 base64；下行 24 kHz mono s16le。
 - `asr_final` 后客户端立即关闭原生采集；`tts_end` 后等原生 `playbackDrained{token}` 才恢复聆听。
 - 手动“打断”按钮发送 `interrupt`，原生停止播放并回到 `listening`；自动 barge-in 仅预留协议。
