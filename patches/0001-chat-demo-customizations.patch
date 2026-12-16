@@ -265,10 +265,10 @@ index 0000000..8621639
 +  </button>
 +)
 diff --git a/src/components/base/icons.tsx b/src/components/base/icons.tsx
-index 25f10ea..5aa4d60 100644
+index 25f10ea..4994387 100644
 --- a/src/components/base/icons.tsx
 +++ b/src/components/base/icons.tsx
-@@ -1,3 +1,28 @@
+@@ -1,3 +1,51 @@
 +/**
 + * 相机：与工具栏其它图标一样是"线条"观感（它们是描边形状的填充路径），
 + * 所以这里直接用 stroke，线宽 1.45 与其轮廓厚度一致，外形撑到接近 16 单位方框。
@@ -282,6 +282,29 @@ index 25f10ea..5aa4d60 100644
 +      strokeLinejoin="round"
 +    />
 +    <circle cx="8" cy="9" r="2.7" stroke="currentColor" strokeWidth={1.45} />
++  </svg>
++)
++
++export const IconPlusCircleOutline16 = () => (
++  <svg width={16} height={16} viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">
++    <circle cx="8" cy="8" r="6.3" stroke="currentColor" strokeWidth={1.45} />
++    <path
++      d="M8 4.8v6.4M4.8 8h6.4"
++      stroke="currentColor"
++      strokeWidth={1.45}
++      strokeLinecap="round"
++    />
++  </svg>
++)
++
++export const IconPhoneOutline16 = () => (
++  <svg width={16} height={16} viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">
++    <path
++      d="M4.35 1.9h1.8l.8 2.3-1.2 1a8.3 8.3 0 0 0 3.75 3.75l1-1.2 2.3.8v1.8c0 .8-.7 1.45-1.5 1.4A10.3 10.3 0 0 1 2.95 3.4c-.05-.8.6-1.5 1.4-1.5Z"
++      stroke="currentColor"
++      strokeWidth={1.45}
++      strokeLinejoin="round"
++    />
 +  </svg>
 +)
 +
@@ -351,18 +374,30 @@ index c4594f8..a3e0604 100644
    display: flex;
    align-items: flex-end;
 diff --git a/src/components/chatInput/ChatInput.tsx b/src/components/chatInput/ChatInput.tsx
-index 7a66a71..a20e51e 100644
+index 7a66a71..8cfa82a 100644
 --- a/src/components/chatInput/ChatInput.tsx
 +++ b/src/components/chatInput/ChatInput.tsx
-@@ -1,6 +1,7 @@
+@@ -1,8 +1,11 @@
  import clsx from 'clsx'
  import { memo, useCallback, useEffect, useLayoutEffect, useRef } from 'react'
  import {
 +  IconCameraOutline16,
    IconGlobeLanguageOutline14,
    IconPaperclipOutline16,
++  IconPhoneOutline16,
++  IconPlusCircleOutline16,
    IconSendOutline16,
-@@ -54,6 +55,8 @@ const Input = ({ sessionId }: { sessionId: string | null }) => {
+   IconStopFill16,
+   IconThinkOutline14,
+@@ -22,6 +25,7 @@ import {
+ } from '../../services/chat/drafts.js'
+ import { stopReadAloud } from '../../services/speech/readAloud.js'
+ import { IconButton } from '../base/IconButton.js'
++import { Menu } from '../base/Menu.js'
+ import { Tooltip } from '../base/Tooltip.js'
+ import { ensureApiKey } from '../settings/settingsDialogState.js'
+ import { DragMask, useFileDrop } from './DragMask.js'
+@@ -54,6 +58,8 @@ const Input = ({ sessionId }: { sessionId: string | null }) => {
    const isMobile = useIsMobile()
    const search = useSettings((state) => state.search)
    const fileInputRef = useRef<HTMLInputElement>(null)
@@ -371,7 +406,16 @@ index 7a66a71..a20e51e 100644
    const textareaRef = useRef<HTMLTextAreaElement>(null)
    const togglesRef = useRef<HTMLDivElement>(null)
  
-@@ -181,6 +184,10 @@ const Input = ({ sessionId }: { sessionId: string | null }) => {
+@@ -131,6 +137,8 @@ const Input = ({ sessionId }: { sessionId: string | null }) => {
+ 
+   // 排队、上传中或上传失败的附件都留在输入框，全部上传成功后才能发送
+   const canSend = !importingHistory && !streaming && voice.status === 'idle' && draftReady
++  /** 空输入时右侧只保留语音输入与「+」，有文字/附件/生成中才出现发送（停止）按钮 */
++  const showSend = streaming || text.trim().length > 0 || attachments.length > 0
+ 
+   const send = () => {
+     if (
+@@ -181,6 +189,10 @@ const Input = ({ sessionId }: { sessionId: string | null }) => {
              }
            }}
            onKeyDown={(event) => {
@@ -382,18 +426,59 @@ index 7a66a71..a20e51e 100644
              if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
                event.preventDefault()
                send()
-@@ -241,6 +248,25 @@ const Input = ({ sessionId }: { sessionId: string | null }) => {
+@@ -241,13 +253,58 @@ const Input = ({ sessionId }: { sessionId: string | null }) => {
                }
              }}
            />
-+          <IconButton
-+            size="m"
-+            tone="primary"
-+            icon={<IconCameraOutline16 />}
-+            tooltip={t('takePhoto')}
-+            disabled={importingHistory}
-+            onClick={() => ensureApiKey() && cameraInputRef.current?.click()}
-+          />
+-          <IconButton
+-            size="m"
+-            tone="primary"
+-            icon={<IconPaperclipOutline16 />}
+-            tooltip={t('uploadFile')}
+-            disabled={importingHistory}
+-            onClick={() => ensureApiKey() && fileInputRef.current?.click()}
++          <Menu
++            options={[
++              {
++                key: 'camera',
++                label: t('takePhoto'),
++                icon: <IconCameraOutline16 />,
++                onSelect: () => {
++                  if (ensureApiKey()) cameraInputRef.current?.click()
++                },
++              },
++              {
++                key: 'file',
++                label: t('uploadFile'),
++                icon: <IconPaperclipOutline16 />,
++                onSelect: () => {
++                  if (ensureApiKey()) fileInputRef.current?.click()
++                },
++              },
++              {
++                key: 'voice-call',
++                label: t('voiceCall'),
++                icon: <IconPhoneOutline16 />,
++                onSelect: () => {
++                  textareaRef.current?.blur()
++                  window.dispatchEvent(new CustomEvent('dsh:voice:open'))
++                },
++              },
++            ]}
++          >
++            {({ open, toggle }) => (
++              <IconButton
++                size="m"
++                tone="primary"
++                icon={<IconPlusCircleOutline16 />}
++                tooltip={t('more')}
++                disabled={importingHistory}
++                aria-haspopup="menu"
++                aria-expanded={open}
++                onClick={toggle}
++              />
++            )}
++          </Menu>
 +          <input
 +            ref={cameraInputRef}
 +            type="file"
@@ -404,10 +489,64 @@ index 7a66a71..a20e51e 100644
 +              acceptFiles(Array.from(event.target.files ?? []))
 +              event.target.value = ''
 +            }}
-+          />
-           <IconButton
-             size="m"
-             tone="primary"
+           />
+           <input
+             ref={fileInputRef}
+@@ -260,29 +317,31 @@ const Input = ({ sessionId }: { sessionId: string | null }) => {
+               event.target.value = ''
+             }}
+           />
+-          {streaming && sessionId ? (
+-            <button
+-              type="button"
+-              className={styles.sendButton}
+-              aria-label={t('chatInputStopButtonTooltip')}
+-              onClick={() => {
+-                stopReadAloud()
+-                stopReply(sessionId)
+-              }}
+-            >
+-              <IconStopFill16 />
+-            </button>
+-          ) : (
+-            <button
+-              type="button"
+-              className={clsx(styles.sendButton, !canSend && styles.disabled)}
+-              aria-label={t('send')}
+-              aria-disabled={!canSend}
+-              onClick={send}
+-            >
+-              <IconSendOutline16 />
+-            </button>
+-          )}
++          {showSend ? (
++            streaming && sessionId ? (
++              <button
++                type="button"
++                className={styles.sendButton}
++                aria-label={t('chatInputStopButtonTooltip')}
++                onClick={() => {
++                  stopReadAloud()
++                  stopReply(sessionId)
++                }}
++              >
++                <IconStopFill16 />
++              </button>
++            ) : (
++              <button
++                type="button"
++                className={clsx(styles.sendButton, !canSend && styles.disabled)}
++                aria-label={t('send')}
++                aria-disabled={!canSend}
++                onClick={send}
++              >
++                <IconSendOutline16 />
++              </button>
++            )
++          ) : null}
+         </div>
+       </div>
+       {dragging ? <DragMask /> : null}
 diff --git a/src/components/console/ConsolePanel.module.css b/src/components/console/ConsolePanel.module.css
 new file mode 100644
 index 0000000..fa3d939
@@ -3600,7 +3739,7 @@ index 0000000..de63d26
 +  )
 +}
 diff --git a/src/i18n/en.ts b/src/i18n/en.ts
-index 2d49027..4240129 100644
+index 2d49027..fef13d7 100644
 --- a/src/i18n/en.ts
 +++ b/src/i18n/en.ts
 @@ -6,6 +6,16 @@ export const en = {
@@ -3677,7 +3816,15 @@ index 2d49027..4240129 100644
    chatInputStopButtonTooltip: 'Stop',
    uploadMaxMBSize: 'File exceeds the size limit ({size} MB). Please adjust and try again.',
    uploadMaxFiles: 'You can upload up to {count} files',
-@@ -178,4 +231,28 @@ export const en = {
+@@ -156,6 +209,7 @@ export const en = {
+   dragFileToUpload: 'Drop files here to upload',
+   dragFileDesc: 'Up to {count} files, {size} MB each',
+   voiceInput: 'Voice input',
++  voiceCall: 'Voice call',
+   voiceInputTimer: 'Recording {seconds}s',
+   voiceInputStop: 'Stop recording and transcribe',
+   voiceInputCancel: 'Transcribing. Click to cancel',
+@@ -178,4 +232,28 @@ export const en = {
    latestReminderLanguage: 'English',
    settingsLocaleZhCN: 'Simplified Chinese',
    settingsLocaleEnUS: 'English',
@@ -3707,7 +3854,7 @@ index 2d49027..4240129 100644
 +  consoleCompressFailed: 'Compression failed. Please try again later.',
  } satisfies Record<keyof typeof zh, string>
 diff --git a/src/i18n/zh.ts b/src/i18n/zh.ts
-index d99f058..7307b5b 100644
+index d99f058..40c633c 100644
 --- a/src/i18n/zh.ts
 +++ b/src/i18n/zh.ts
 @@ -4,6 +4,15 @@ export const zh = {
@@ -3783,7 +3930,15 @@ index d99f058..7307b5b 100644
    chatInputStopButtonTooltip: '停止生成',
    uploadMaxMBSize: '单个文件大小超过限制（{size}MB），请调整后重试',
    uploadMaxFiles: '上传文件最多支持 {count} 个',
-@@ -169,4 +221,28 @@ export const zh = {
+@@ -148,6 +200,7 @@ export const zh = {
+   dragFileToUpload: '文件拖动到此处即可上传',
+   dragFileDesc: '最多 {count} 个，每个 {size}MB',
+   voiceInput: '语音输入',
++  voiceCall: '语音通话',
+   voiceInputTimer: '录音中 {seconds}s',
+   voiceInputStop: '结束录音并转写',
+   voiceInputCancel: '正在转写，点击取消',
+@@ -169,4 +222,28 @@ export const zh = {
    latestReminderLanguage: '中文',
    settingsLocaleZhCN: '简体中文',
    settingsLocaleEnUS: 'English',

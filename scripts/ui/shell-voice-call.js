@@ -12,7 +12,6 @@
   if (window.__dshVoiceInstalled) return;
   window.__dshVoiceInstalled = true;
 
-  const ENTRY_ID = 'dsh-voice-entry';
   const STORE_KEY = 'dsh.voice.gateway.v1';
   const DEFAULT_GATEWAY = 'ws://127.0.0.1:8787/ws/voice-chat';
   const MAX_RECONNECT_ATTEMPTS = 6;
@@ -72,11 +71,9 @@
     error: '',
     gateway,
     listenersBound: false,
-    drawerOpen: false,
   };
 
   let ui = null;
-  let entry = null;
   let rafPending = false;
 
   // ---------------------------------------------------------------------------
@@ -751,7 +748,6 @@
   // ---------------------------------------------------------------------------
 
   function render() {
-    if (entry) syncEntry();
     if (!ui) return;
     const callView = S.view === 'call';
     ui.idlePanel.hidden = callView;
@@ -935,52 +931,14 @@
   function closeOverlayUi() {
     if (!ui) return;
     ui.overlay.hidden = true;
-    syncEntry();
-  }
-
-  function syncEntry() {
-    if (!entry) return;
-    const overlayOpen = !!ui && !ui.overlay.hidden;
-    entry.classList.toggle('dsh-drawer-hidden', S.drawerOpen);
-    entry.classList.toggle('dsh-voice-entry-hidden', overlayOpen);
   }
 
   // ---------------------------------------------------------------------------
-  // 挂载入口
+  // 入口：由输入栏「+」菜单派发 dsh:voice:open 事件打开全屏通话层
   // ---------------------------------------------------------------------------
-
-  const mountHost = () => document.querySelector('[class*="frame-"]') || document.body;
-
-  const ENTRY_ICON =
-    '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">' +
-    '<path d="M7.4 4.2h2.8l1.4 3.6-1.9 1.5a11.6 11.6 0 0 0 5 5l1.5-1.9 3.6 1.4v2.8a1.9 1.9 0 0 1-2.1 1.9A15.6 15.6 0 0 1 5.5 6.3a1.9 1.9 0 0 1 1.9-2.1Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>' +
-    '</svg>';
 
   const install = () => {
-    if (document.getElementById(ENTRY_ID)) return;
-    entry = document.createElement('button');
-    entry.id = ENTRY_ID;
-    entry.type = 'button';
-    entry.className = 'dsh-voice-entry';
-    entry.setAttribute('aria-label', '语音通话');
-    entry.setAttribute('title', '语音通话');
-    entry.innerHTML = ENTRY_ICON;
-    entry.addEventListener('click', openOverlay);
-    S.drawerOpen = !!document.querySelector('[class*="drawer-"]');
-    mountHost().append(entry);
-    syncEntry();
-
-    window.addEventListener('dsh:drawer', (event) => {
-      S.drawerOpen = !!event.detail;
-      syncEntry();
-    });
-
-    setInterval(() => {
-      const el = document.getElementById(ENTRY_ID);
-      const host = mountHost();
-      if (!el) return;
-      if (el.parentElement !== host) host.append(el);
-    }, 1000);
+    window.addEventListener('dsh:voice:open', openOverlay);
   };
 
   if (document.readyState === 'loading') {

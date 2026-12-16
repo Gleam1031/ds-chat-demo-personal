@@ -7,6 +7,10 @@
 |---|---|
 | ![语音通话待机页](./voice-call-idle.png) | ![语音通话回答中](./voice-call-speaking.png) |
 
+| 输入栏（空输入：仅语音输入 + 「+」） | 点开「+」菜单（拍照 / 上传文件 / 语音通话） |
+|---|---|
+| ![输入栏空输入](./voice-call-plus-empty.png) | ![输入栏加号菜单](./voice-call-plus-menu.png) |
+
 ## 1. 探查结果（施工前）
 
 | 项目 | 现状 |
@@ -23,7 +27,7 @@
 ### 既有约束
 
 - 壳层 UI 通过 `scripts/ui/` 注入，不进入 chat-demo 的 React 树；`.frame` 上不能写 `:has()` / CSS 自定义属性（长会话性能约束）。
-- 不能破坏文本聊天：本次**未改 chat-demo 任何源码、未改补丁**，语音 UI 全部为新的壳层注入资源，入口是悬浮按钮，不改变现有顶栏与输入框布局。
+- 不能破坏文本聊天：语音通话本体不改 chat-demo 源码；输入栏入口与布局通过 `patches/0001` 调整——相机、上传文件与语音通话收进输入栏「+」菜单，空输入时只保留语音输入与「+」，有文字/附件/生成中才显示发送（停止）按钮。
 - 不直接手改 `dist/` 作为最终方案：新增 `scripts/build-web.mjs` / `scripts/build-android.mjs` 把“补丁 → rspack → 复制 → 注入 → cap copy → gradle → 复制 APK”串成可重复流程。
 
 ## 2. 实施计划与实际进度
@@ -36,6 +40,7 @@
 | 4 | Web 层：状态机、WebSocket、断线重连、通话 UI、开始/结束/静音/扬声器/打断/字幕 | ✅ `scripts/ui/shell-voice-call.{js,css}` |
 | 5 | 联调验收（权限、判停、TTS、扬声器、后台/锁屏、打断、重连） | ✅ Android 主体通过（见第 5 节）；iOS 待 macOS 编译与真机测试 |
 | 6 | 可重复构建流程 | ✅ `node scripts/build-web.mjs` / `node scripts/build-android.mjs`；本机已验证构建成功 |
+| 7 | 输入栏布局：相机/文件/语音通话收进「+」菜单，空输入隐藏发送按钮 | ✅ 通过补丁修改 chat-demo 的 `ChatInput.tsx` / `icons.tsx` / i18n；真机验证「+」菜单、上传、拍照、语音通话入口 |
 
 ## 3. 最终实现
 
@@ -92,14 +97,15 @@ test/gateway.test.js    WebSocket 全链路 + interrupt 集成测试
 ### 3.4 Web 层
 
 - `scripts/ui/shell-voice-call.js`（壳层 IIFE，无构建依赖）：
-  - 入口：右下角悬浮电话按钮（在抽屉打开、通话层打开时隐藏；不占顶栏）。
+  - 入口：输入栏右下角「+」菜单中的「语音通话」。菜单由 chat-demo 的 `ChatInput` 派发 `dsh:voice:open` 事件，壳层监听后打开全屏通话层；不再有悬浮电话按钮。
   - 通话层：全屏深色 UI，含网关地址配置、开始按钮；通话中显示状态球、当前状态、路由/静音信息、字幕（历史最近 2 轮 + 当前轮）、静音/扬声器/打断/结束。
   - 状态机：`idle / connecting / listening / thinking / speaking / interrupted / reconnecting`；半双工在 `asr_final` 关闭采集、`tts_end` + 原生 `playbackDrained` 后恢复；手动打断发送 `interrupt`、原生 `stopPlayback`、进入 450 ms `interrupted` 后回 `listening`。
   - WebSocket：连接/重连（最多 6 次，500 ms 起指数退避）、`start` 握手、PCM 上行、下行 TTS 推送原生有序队列、`turnId`/`token` 对齐、错误提示、原生事件绑定。
   - 字幕用 DOM `textContent` 写入（不拼 HTML），流式文本用 rAF 合并更新。
-- `scripts/ui/shell-voice-call.css`：入口、全屏通话、状态球动画、字幕、控制条、安全区适配、低高度屏幕与 `prefers-reduced-motion` 适配。
+- `scripts/ui/shell-voice-call.css`：全屏通话、状态球动画、字幕、控制条、安全区适配、低高度屏幕与 `prefers-reduced-motion` 适配。
 - `scripts/apply-shell-ui.mjs`：把 `shell-voice-call.{css,js}` 加入注入清单（因此每次 `dist` 重建后都会自动注入，不手改 dist）。
-- **未改 chat-demo 源码 / 未改 patches**；文本聊天的输入、发送、会话、设置不受影响。
+- 输入栏「+」菜单（通过 `patches/0001` 改 chat-demo 源码）：`ChatInput.tsx` 用现有 `Menu` 组件承载「拍照 / 上传文件 / 语音通话」；相机与文件 IconButton 从工具行移除（保留原隐藏 input、上传与附件逻辑）；空输入时右侧只显示语音输入与「+」，有文字/附件/生成中才显示发送/停止；新增 `IconPlusCircleOutline16`、`IconPhoneOutline16` 与 i18n `voiceCall`。
+- 语音通话本体与全屏 UI 仍为壳层注入；文本聊天的输入、发送、附件、会话与设置逻辑未改。
 
 ### 3.5 可重复构建
 
@@ -173,13 +179,16 @@ node --test
 | 断线重连 | 杀掉并重启网关：客户端自动重连，使用原 `sessionId` 重新 `start`，UI 回到 `listening`；服务端保留已完成对话历史（未完成轮丢弃） |
 | 后台/锁屏（聆听） | 锁屏后 `mWakefulness=Asleep` 持续 6 秒；网关帧计数持续增长（如 5961 → 6965），WebSocket 不断、采集继续；`dumpsys` 显示前台服务 `isForeground=true`，通知存在 |
 | 后台/锁屏（播放） | 在 `speaking` 时锁屏；1.7 秒后 `mWakefulness=Asleep`、`dumpsys audio` 的 `Playback active: true`、UI 仍为 `speaking`；等待后原生播放排空，UI 回到 `listening`（期间 WebView/网关保持事件收发） |
-| 文本聊天不受影响 | 本次未改 chat-demo 源码/补丁；真机打开 App 后原有欢迎页/输入框/设置正常渲染。为避免污染用户会话，语音联调期间未发送新的文本消息 |
+| 文本聊天不受影响 | 输入栏布局调整只移动了相机/文件/语音通话入口并条件显示发送按钮；原有隐藏 input、上传、草稿、发送与设置逻辑未改；真机打开 App 后欢迎页/输入框/设置正常渲染。为避免污染用户会话，语音联调期间未发送新的文本消息 |
+| 「+」菜单 | 空输入时右侧只显示语音输入与「+」；点开后菜单项为「拍照 / 上传文件 / 语音通话」。点「上传文件」打开系统文档选择器（`com.android.documentsui/.picker.PickActivity`）；点「拍照」打开系统相机（`com.android.camera/.CameraActivity`），返回后输入栏恢复；点「语音通话」打开全屏通话层、键盘收起，页面中不再有悬浮电话按钮 |
+| 键盘弹出时 | 键盘打开（WebView 高度 448 CSS px）时输入栏仍保持「深度思考 / 智能搜索」标签可见，「+」菜单在按钮上方弹出（菜单 rect top=241 / bottom=369），点「语音通话」后键盘关闭、`innerHeight` 回到 724 |
+| 有内容时 | 输入文字后右侧变为「语音输入 / + / 发送（生成中为停止）」；清空草稿后发送按钮消失，恢复「语音输入 / +」 |
 
 ### 5.3 复现测试的方法
 
 1. 启动网关：`cd server/voice-gateway && node src/server.js`（无密钥用 mock；需要真实模型时设置 `DEEPSEEK_API_KEY` 并令 `LLM_PROVIDER=deepseek`，ASR/TTS 同理配置）。诊断可加 `VAD_DEBUG=1`。
 2. `adb reverse tcp:8787 tcp:8787`；构建并安装 `node scripts/build-android.mjs` 产出的 APK。
-3. 打开右下角语音入口 → 开始通话 → 允许麦克风 → 对着手机说话，停顿约 0.8 秒自动发送。
+3. 点输入栏右下角「+」→「语音通话」→ 开始通话 → 允许麦克风 → 对着手机说话，停顿约 0.8 秒自动发送。
 4. 观察 UI 状态与网关日志；点击静音/扬声器/打断/结束。
 5. 后台/锁屏测试：`adb shell input keyevent 26` 锁屏，另开终端观察网关日志的帧数与 `dumpsys audio` 的 `Playback active`；建议同时用 `adb logcat` 检查是否被厂商省电策略杀进程。
 
@@ -197,7 +206,7 @@ node --test
 8. **服务端会话仅在内存**：服务端重启/30 分钟过期后重连不保留上下文；mock TTS 是提示音而非真实语音；mock ASR 是固定演示台词（不识别真实说话内容）；真实 STT 需接 `ASR_PROVIDER=openai` 或扩展其他适配器。
 9. **Android 蓝牙路由**：测试机连接蓝牙时，初始 `setCommunicationDevice(speaker)` 时序可能短暂仍走蓝牙，已加 400 ms 重应用 + 路由变更回调；极端厂商 ROM 行为仍需验证。`VOICE_RECOGNITION` 在部分机型可能与系统通话音质/通路不同，当前以 ASR 可用性优先。
 10. **Android 后台被厂商杀进程**：依赖麦克风 FGS + partial wake lock，但未处理电池优化白名单/自启动；vivo 等 ROM 在极端省电下仍可能终止。
-11. **iOS 麦克风权限文案与本地网络提示**已配置；首启引导与设置页没有语音通话开关，入口只有右下角悬浮按钮（未请求新增设置项）。
+11. **iOS 麦克风权限文案与本地网络提示**已配置；首启引导与设置页没有语音通话开关，入口只在输入栏「+」菜单里（未请求新增设置项）。
 12. **版本号未变**：仍为 1.0.8 / 108；是否升版与发布待用户决定。
 
 ## 7. 后续建议（优先级）

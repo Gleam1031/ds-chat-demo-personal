@@ -1,35 +1,4 @@
-/* 语音通话入口与全屏通话 UI（由 apply-shell-ui.mjs 注入） */
-
-.dsh-voice-entry {
-  position: fixed;
-  right: 14px;
-  bottom: calc(env(safe-area-inset-bottom, 0px) + 86px);
-  z-index: 690;
-  width: 52px;
-  height: 52px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0;
-  margin: 0;
-  border: 0;
-  border-radius: 50%;
-  background: linear-gradient(135deg, #1fc79a, #0b9270);
-  color: #fff;
-  box-shadow: 0 8px 22px rgba(8, 90, 68, 0.35), 0 2px 6px rgba(0, 0, 0, 0.18);
-  cursor: pointer;
-  -webkit-tap-highlight-color: transparent;
-  transition: transform 0.15s ease, box-shadow 0.15s ease;
-}
-
-.dsh-voice-entry:active {
-  transform: scale(0.94);
-  box-shadow: 0 4px 12px rgba(8, 90, 68, 0.3);
-}
-
-.dsh-voice-entry-hidden {
-  display: none !important;
-}
+/* 全屏语音通话 UI（由 apply-shell-ui.mjs 注入；入口在输入栏「+」菜单） */
 
 /* ------------------------------------------------------------------------- */
 /* 全屏通话层（覆盖设置弹窗、抽屉等一切页面内容）                             */
