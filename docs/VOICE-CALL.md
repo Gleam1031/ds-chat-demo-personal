@@ -1,11 +1,11 @@
 # 语音通话功能：探查、实施计划与联调记录
 
-> 日期：2026-12-16　设备：vivo V2444A（Android 15 / API 35，720×1608）　应用版本：v1.0.8（versionCode 108）
+> 日期：2026-12-16（2026-12-17 更新语音通话 UI）　设备：vivo V2444A（Android 15 / API 35，720×1608）　应用版本：v1.0.8（versionCode 108）
 > 接口契约见 [VOICE-CALL-PROTOCOL.md](./VOICE-CALL-PROTOCOL.md)；壳工程总体架构见 [ARCHITECTURE.md](./ARCHITECTURE.md)。
 
-| 未开始通话（网关配置） | 正在回答（字幕 + 原生播放） |
-|---|---|
-| ![语音通话待机页](./voice-call-idle.png) | ![语音通话回答中](./voice-call-speaking.png) |
+| 入口操作表（输入栏「+」→ 语音通话） | 通话中：正在聆听 | 通话中：正在回答（字幕 + 原生播放） |
+|---|---|---|
+| ![语音通话入口操作表](./voice-call-sheet.png) | ![语音通话聆听中](./voice-call-listening.png) | ![语音通话回答中](./voice-call-speaking.png) |
 
 | 输入栏（空输入：语音输入 + 「+」+ 发送） | 浅色主题：点开「+」 | 深色主题：点开「+」 |
 |---|---|---|
@@ -97,12 +97,13 @@ test/gateway.test.js    WebSocket 全链路 + interrupt 集成测试
 ### 3.4 Web 层
 
 - `scripts/ui/shell-voice-call.js`（壳层 IIFE，无构建依赖）：
-  - 入口：输入栏右下角「+」展开的附件面板中的「语音通话」。该按钮由 chat-demo 的 `ChatInput` 派发 `dsh:voice:open` 事件，壳层监听后打开全屏通话层；不再有悬浮电话按钮。
-  - 通话层：全屏深色 UI，含网关地址配置、开始按钮；通话中显示状态球、当前状态、路由/静音信息、字幕（历史最近 2 轮 + 当前轮）、静音/扬声器/打断/结束。
-  - 状态机：`idle / connecting / listening / thinking / speaking / interrupted / reconnecting`；半双工在 `asr_final` 关闭采集、`tts_end` + 原生 `playbackDrained` 后恢复；手动打断发送 `interrupt`、原生 `stopPlayback`、进入 450 ms `interrupted` 后回 `listening`。
+  - 入口：输入栏右下角「+」展开的附件面板中的「语音通话」。该按钮由 chat-demo 的 `ChatInput` 派发 `dsh:voice:open` 事件，壳层监听后弹出微信式底部操作表；不再有悬浮电话按钮。
+  - 入口操作表：全屏遮罩（背景模糊）+ 底部白色操作表「语音通话 / 设置通话 / 取消」。点「取消」或遮罩空白处关闭；点「语音通话」直接开始通话；点「设置通话」进入网关设置页（顶部有返回与关闭按钮），保留网关地址配置和「开始通话」按钮。
+  - 通话页（参考微信）：深绿色柔焦背景，上方白色圆角头像块 + “DeepSeek”，中间轻量字幕（只展示当前一轮，不再使用常驻卡片），下方「••• 正在聆听 / 正在思考 / 正在回答」状态，底部三个大圆钮：左（聆听时切换静音；思考/回答时变为打断）、中（红色挂断）、右（扬声器/听筒切换）。通话页没有顶栏。
+  - 状态机：`idle / connecting / listening / thinking / speaking / interrupted / reconnecting`；半双工在 `asr_final` 关闭采集、`tts_end` + 原生 `playbackDrained` 后恢复；思考/回答时左侧圆钮变为方块图标（`aria-label=打断`），点击发送 `interrupt`、原生 `stopPlayback`、进入 450 ms `interrupted` 后回 `listening`。
   - WebSocket：连接/重连（最多 6 次，500 ms 起指数退避）、`start` 握手、PCM 上行、下行 TTS 推送原生有序队列、`turnId`/`token` 对齐、错误提示、原生事件绑定。
   - 字幕用 DOM `textContent` 写入（不拼 HTML），流式文本用 rAF 合并更新。
-- `scripts/ui/shell-voice-call.css`：全屏通话、状态球动画、字幕、控制条、安全区适配、低高度屏幕与 `prefers-reduced-motion` 适配。
+- `scripts/ui/shell-voice-call.css`：入口操作表（含滑入动画）、设置页、通话页（背景/头像/三点状态/三个圆钮）、当前一轮字幕、安全区适配、低高度屏幕与 `prefers-reduced-motion` 适配。
 - `scripts/apply-shell-ui.mjs`：把 `shell-voice-call.{css,js}` 加入注入清单（因此每次 `dist` 重建后都会自动注入，不手改 dist）。
 - 输入栏「+」附件面板（通过 `patches/0001` 改 chat-demo 源码，`ChatInput.tsx` + `ChatInput.module.css`）：点「+」时先收起键盘，在输入栏下方展开整宽面板，四宫格卡片为「拍摄 / 相册 / 语音通话 / 文件」。图标和标签都在同一圆角卡片内，图案面积缩小（图标 20px，卡片约 80×66px @360 宽）以增大留白；配色按参考图：浅色面板 `#ffffff` / 卡片 `#f5f5f5` / 黑字，深色面板 `#0f0f0f` / 卡片 `#3c3c3c` / 浅字 `#f2f2f2`。
 - 面板动画（性能版）：面板 `position: fixed` 贴合视口底部，展开/收起只动 `transform`/`opacity`（0.26s，`cubic-bezier(0.22,0.61,0.36,1)`），输入栏用同步 `translate3d` 上移；上移距离在打开时按「输入栏底边 + 面板高度 + 8px - 视口高度」计算（并监听 resize），**不逐帧改变布局高度**、**不写 `<html>` 属性**（避免长会话整棵 DOM 重算样式）。提示语保留在布局中，被固定面板遮挡，面板收起后自然露出（不再用全局属性隐藏）。卡片按压有缩放反馈，`prefers-reduced-motion` 下关闭动画。展开/收起时保留面板 DOM，`visibility` / `aria-hidden` / `tabIndex` 同步；点击面板外、输入框聚焦、再次点「+」或选择任一项时收起。
@@ -171,18 +172,21 @@ node --test
 
 | 步骤 | 结果 |
 |---|---|
-| 打开入口 → 开始通话（撤销权限后重新授权） | 系统弹出「“DS Demo”请求使用麦克风」，点「使用应用时允许」后通话正常开始；`POST_NOTIFICATIONS` 随后也变为 granted；状态进入 `listening`，`getState()` 返回 `running:true, captureEnabled:true, speaker:true` |
+| 入口操作表 | 点「+」→「语音通话」后 `data-view=sheet`，显示三行「语音通话 / 设置通话 / 取消」与模糊遮罩；点「设置通话」→ `setup`，点返回回到 `sheet`；取消或点遮罩空白处关闭（`overlay.hidden=true`）；点「语音通话」→ `call` |
+| 操作表 → 设置通话 → 开始通话（撤销权限后重新授权） | 点「设置通话」可编辑网关并返回；点「语音通话」或设置页的「开始通话」后系统弹出「“DS Demo”请求使用麦克风」，点「使用应用时允许」后通话正常开始；`POST_NOTIFICATIONS` 随后也变为 granted；状态进入 `listening`，`getState()` 返回 `running:true, captureEnabled:true, speaker:true` |
 | 原生采集与自动判停 | 网关持续收到 40 ms PCM 帧（调试日志约 25 帧/秒）；对着电脑播放的语音/测试音，服务端 VAD 输出 `speech-start` / `speech-end`，并完成 `asr_final → llm_delta → tts_audio_chunk → tts_end`；App 字幕显示 mock ASR 文本和流式回复 |
 | 半双工时序（合成 PCM 注入经 Capacitor native bridge，仅在测试脚本中） | 观测到 `listening(0ms) → thinking(≈740ms) → speaking(≈990–2664ms) → listening(≈4200ms 播放排空后)`；助手字幕完整；native `playbackDrained{token}` 与 `turnId` 对齐 |
 | TTS 播放 | mock TTS 约 20–29 个 100 ms 块；`speaking` 持续到音频排空才回 `listening`；原生 `AudioTrack` 走通信用途流式播放，不是 `<audio>` |
-| 扬声器切换 | 点击扬声器按钮：`setSpeaker(false)` → `speaker:false`；再点 → `speaker:true`；日志中路由在 `bluetooth`（测试机当时连着蓝牙）与 `speaker` 间切换；UI 的 `data-active` 与 meta 文本同步 |
-| 静音/取消静音 | 静音后 `muted:true`，meta 显示「已静音」，采集暂停；取消后恢复 `muted:false` |
-| 手动打断 | 在 `speaking` 点击「打断」：客户端发送 `interrupt`、原生停止播放；UI `speaking → interrupted → listening`（约 480 ms）；网关日志 `turn=<id> interrupted`，并收到 `tts_end reason=interrupted` |
+| 扬声器切换 | 点击右侧圆钮：`setSpeaker(false)` → `speaker:false`，圆钮 `data-off=true`、aria-label 变为「听筒」；再点恢复白色/扬声器；日志路由在 `bluetooth`（测试机当时连着蓝牙）与 `speaker` 间切换；新 UI 不显示路由/meta 文本，只保留图标状态 |
+| 静音/取消静音 | 聆听时左侧圆钮显示麦克风；点击后 `muted:true`，`data-off=true` 显示斜杠；再点恢复 `muted:false`。思考/回答时该钮变为打断，不再提供静音（半双工采集已关闭） |
+| 手动打断 | 在 `thinking` / `speaking` 时左侧圆钮变为方块（aria-label=打断）：客户端发送 `interrupt`、原生停止播放；UI `speaking → interrupted → listening`（约 450 ms），随后圆钮恢复麦克风与当前静音状态；网关日志 `turn=<id> interrupted` |
+| 通话画面 | 360×724 视口下：头像块 94×94、名称 DeepSeek、状态「••• 正在聆听/思考/回答」、三个 64px 圆钮（麦克风 / 红色挂断 / 扬声器）正常渲染，通话页无顶栏；当前一轮用户/助手字幕居中显示（无字幕时留空），历史轮次不展示 |
+| 字幕 | 字幕区域只显示当前一轮的 user + assistant；短句/流式文本在 thinking/speaking 期间实时更新并由中间区域展示。本轮 UI 状态用临时脚本化 WebSocket 网关发送 `asr_final` / `llm_delta` / `tts_audio_chunk` 触发验证（不写入仓库） |
 | 断线重连 | 杀掉并重启网关：客户端自动重连，使用原 `sessionId` 重新 `start`，UI 回到 `listening`；服务端保留已完成对话历史（未完成轮丢弃） |
 | 后台/锁屏（聆听） | 锁屏后 `mWakefulness=Asleep` 持续 6 秒；网关帧计数持续增长（如 5961 → 6965），WebSocket 不断、采集继续；`dumpsys` 显示前台服务 `isForeground=true`，通知存在 |
 | 后台/锁屏（播放） | 在 `speaking` 时锁屏；1.7 秒后 `mWakefulness=Asleep`、`dumpsys audio` 的 `Playback active: true`、UI 仍为 `speaking`；等待后原生播放排空，UI 回到 `listening`（期间 WebView/网关保持事件收发） |
 | 文本聊天不受影响 | 输入栏布局调整只移动了相机/文件/语音通话入口，并恢复始终显示的发送键（空输入为禁用外观、生成中为停止键）；原有隐藏 input、上传、草稿、发送与设置逻辑未改；真机打开 App 后欢迎页/输入框/设置正常渲染。为避免污染用户会话，语音联调期间未发送新的文本消息 |
-| 「+」附件面板 | 空输入时右侧依次显示语音输入、「+」与禁用外观的发送键；点「+」后面板固定贴合视口底部（360×94 CSS px），输入栏上移 74px 后与面板保留 8px 间距，四项为「拍摄 / 相册 / 语音通话 / 文件」。点「文件」打开系统文档选择器（`com.android.documentsui/.picker.PickActivity`）；点「拍摄」打开系统相机（`com.android.camera/.CameraActivity`）；点「相册」打开系统照片选择器（`com.android.providers.media.module/...PhotoPickerGetContentActivity`，系统 UI 显示「照片 / 相册」）；点「语音通话」打开全屏通话层。各选择器返回后输入栏恢复 |
+| 「+」附件面板 | 空输入时右侧依次显示语音输入、「+」与禁用外观的发送键；点「+」后面板固定贴合视口底部（360×94 CSS px），输入栏上移 74px 后与面板保留 8px 间距，四项为「拍摄 / 相册 / 语音通话 / 文件」。点「文件」打开系统文档选择器（`com.android.documentsui/.picker.PickActivity`）；点「拍摄」打开系统相机（`com.android.camera/.CameraActivity`）；点「相册」打开系统照片选择器（`com.android.providers.media.module/...PhotoPickerGetContentActivity`，系统 UI 显示「照片 / 相册」）；点「语音通话」弹出通话操作表（语音通话 / 设置通话 / 取消）。各选择器返回后输入栏恢复 |
 | 键盘/收起 | 键盘打开（WebView 高度 448 CSS px）时点「+」，键盘收起（`innerHeight` 回到 724）并在输入栏下方展开面板；输入栏上移量仍为 74px、面板仍为 360×94（说明偏移计算不依赖键盘高度）。提示语保留原位、被面板遮挡，面板收起后露出。点击/聚焦输入框会收起面板；点击消息区域（面板外）也会收起 |
 | 面板外观/配色 | 手机上面板铺满屏幕宽度；卡片为 80×66 CSS px、图标 20px、图标与标签同在卡片内。实测样式：浅色面板 `rgb(255,255,255)`、卡片 `rgb(245,245,245)`、文字 `rgb(0,0,0)`；深色面板 `rgb(15,15,15)`、卡片 `rgb(60,60,60)`、文字 `rgb(242,242,242)`，与参考图取色一致 |
 | 展开/收起动画 | 面板固定贴底，动画期间高度恒为 94 CSS px、输入栏根高度恒为 106px（不再逐帧改布局）。展开采样（约 35ms）：面板 top 724 → 692 → 667 → 651 → 638 → 633 → 631 → 630，输入栏底边 696 → 671 → 651 → 639 → 628 → 625 → 623 → 622；收起反向 630 → 662 → 687 → 703 → 713 → 719 → 722 → 724。首页 360px 宽 rAF：展开 29 帧平均 16.7ms / p95 16.7ms / 最大 16.7ms；收起 27 帧平均 16.7ms / p95 16.8ms / 最大 16.8ms |
@@ -192,18 +196,18 @@ node --test
 
 1. 启动网关：`cd server/voice-gateway && node src/server.js`（无密钥用 mock；需要真实模型时设置 `DEEPSEEK_API_KEY` 并令 `LLM_PROVIDER=deepseek`，ASR/TTS 同理配置）。诊断可加 `VAD_DEBUG=1`。
 2. `adb reverse tcp:8787 tcp:8787`；构建并安装 `node scripts/build-android.mjs` 产出的 APK。
-3. 点输入栏右下角「+」→「语音通话」→ 开始通话 → 允许麦克风 → 对着手机说话，停顿约 0.8 秒自动发送。
-4. 观察 UI 状态与网关日志；点击静音/扬声器/打断/结束。
+3. 点输入栏右下角「+」→「语音通话」→ 弹出操作表；首次在「设置通话」填好网关地址后返回，点「语音通话」开始（也可在设置页直接点「开始通话」）→ 允许麦克风 → 对着手机说话，停顿约 0.8 秒自动发送。
+4. 观察界面状态与网关日志；聆听时点左侧圆钮静音，思考/回答时点左侧圆钮打断，右侧圆钮切换扬声器/听筒，中间红色按钮结束。
 5. 后台/锁屏测试：`adb shell input keyevent 26` 锁屏，另开终端观察网关日志的帧数与 `dumpsys audio` 的 `Playback active`；建议同时用 `adb logcat` 检查是否被厂商省电策略杀进程。
 
-> 说明：上述测试中没有真实人工说话；自动判停通过电脑外放语音/测试音和测试用的 PCM 帧注入触发。合成的 PCM 注入走的是**原生事件桥 → Web 层 → WebSocket → 网关 → 原生 TTS 播放**的真实路径，只是替代了麦克风输入；真实麦克风采集也持续被网关接收（帧计数）。
+> 说明：上述测试中没有真实人工说话；自动判停通过电脑外放语音/测试音和测试用的 PCM 帧注入触发。合成的 PCM 注入走的是**原生事件桥 → Web 层 → WebSocket → 网关 → 原生 TTS 播放**的真实路径，只是替代了麦克风输入；真实麦克风采集也持续被网关接收（帧计数）。本轮新 UI 的通话状态另用临时脚本化 WebSocket 网关（未写入仓库）发送 `asr_final` / `llm_delta` / `tts_audio_chunk` 触发，未使用或改动用户的聊天会话。
 
 ## 6. 已知限制
 
 1. **iOS 尚未编译与真机验证**。本机没有 macOS/Xcode；`VoiceAudioEngine.swift` / `VoiceCallPlugin.swift` 是照 Capacitor 8 与 iOS 15+ API 编写的，可能有编译细节需在 Xcode 修正。特别是 CallKit + AVAudioSession 激活时序、Swift 并发/生命周期、`cap sync` 后 `SceneDelegate` 注册是否生效，需要真机确认。
 2. **iOS 后台/锁屏**：请求了 `audio` + `voip` 后台模式并做了 CallKit/AVAudioSession 桥接，但 WKWebView 后台网络/JS 是否持续、VoIP 模式是否满足 App Store，都未验证；生产建议评估 native WebSocket 或仅保留 `audio` + CallKit 的本地通话界面。`voip` 后台模式若无 PushKit 可能被审核拒绝。
 3. **WebView 后台定时器节流**：Android 锁屏时 JS `setTimeout` 被明显节流（实测 CDP 注入循环卡住）。正常语音的采集帧、WebSocket 消息、原生播放完成事件是事件驱动的，不受影响；但**重连退避、450 ms 打断提示、rAF 字幕更新**等依赖定时器/渲染的代码可能延迟。断线重连在锁屏时有延迟甚至要等亮屏（重连逻辑仍会执行）。
-4. **未做自动 barge-in**：半双工，播放时麦克风关闭；需要用户点「打断」。协议已预留 `interrupt`，客户端/服务端处理就绪；自动语音检测打断需要全双工 + 回声消除，未实现。
+4. **未做自动 barge-in**：半双工，播放时麦克风关闭；需要用户点思考/回答时左侧的打断圆钮。协议已预留 `interrupt`，客户端/服务端处理就绪；自动语音检测打断需要全双工 + 回声消除，未实现。
 5. **真实 ASR/TTS 适配器未在真机验证**，仅实现并做了静态/单元级校验；真实 ASR 只在下发 `asr_final` 时返回结果，没有 partial。真实 TTS 固定 24 kHz PCM（OpenAI `response_format:"pcm"`），其他采样率需要服务端重采样或扩展原生。
 6. **TTS 延迟**：LLM 全文生成完才开始合成（句级流式 TTS 未做），mock 可接受，生产体验会偏慢。
 7. **安全**：MVP 无鉴权、无 TLS 终止、无速率限制；Android 开发构建开启 cleartext + WebView mixed-content，iOS ATS 放行。生产必须改 `wss://`、加 token 校验、收敛 ATS/cleartext。

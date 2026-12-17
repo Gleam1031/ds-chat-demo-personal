@@ -1,7 +1,13 @@
 /* 全屏语音通话 UI（由 apply-shell-ui.mjs 注入；入口在输入栏「+」菜单） */
+/*
+ * 参考微信语音通话：
+ *  - 入口先弹出「语音通话 / 设置通话 / 取消」操作表
+ *  - 通话中显示 DeepSeek 头像块、状态点 + 状态文字、三个大圆钮（麦克风 / 挂断 / 扬声器）
+ *  - 字幕作为中间区域的轻量文字保留，不显示常驻卡片
+ */
 
 /* ------------------------------------------------------------------------- */
-/* 全屏通话层（覆盖设置弹窗、抽屉等一切页面内容）                             */
+/* 全屏层（覆盖设置弹窗、抽屉等一切页面内容）                                 */
 /* ------------------------------------------------------------------------- */
 
 .dsh-voice {
@@ -14,9 +20,9 @@
   padding: calc(env(safe-area-inset-top, 0px) + 12px) 18px calc(env(safe-area-inset-bottom, 0px) + 14px);
   overflow: hidden;
   background:
-    radial-gradient(120% 70% at 50% 0%, rgba(28, 122, 100, 0.55) 0%, rgba(7, 34, 29, 0.2) 55%, rgba(4, 16, 13, 0) 100%),
-    linear-gradient(180deg, #09211c 0%, #051512 55%, #030e0c 100%);
-  color: #eafbf5;
+    radial-gradient(72% 52% at 50% 36%, rgba(108, 97, 76, 0.42) 0%, rgba(67, 86, 71, 0.16) 45%, rgba(5, 11, 8, 0) 75%),
+    radial-gradient(130% 96% at 50% 2%, #2d4838 0%, #1a2c21 36%, #0c1510 69%, #040806 100%);
+  color: #eff6f1;
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
   -webkit-font-smoothing: antialiased;
 }
@@ -26,6 +32,24 @@
   display: none !important;
 }
 
+/* 入口操作表：只保留半透明遮罩 + 底部白色操作表 */
+.dsh-voice[data-view="sheet"] {
+  padding: 0;
+  justify-content: flex-end;
+  background: rgba(8, 12, 10, 0.52);
+  -webkit-backdrop-filter: blur(2px);
+  backdrop-filter: blur(2px);
+}
+
+/* 通话中：不再使用页面内边距，让内容铺满整屏 */
+.dsh-voice[data-view="call"] {
+  padding: 0;
+}
+
+/* ------------------------------------------------------------------------- */
+/* 顶部栏（仅设置页）                                                          */
+/* ------------------------------------------------------------------------- */
+
 .dsh-voice-top {
   flex-shrink: 0;
   display: flex;
@@ -34,39 +58,13 @@
   height: 44px;
 }
 
-.dsh-voice-brand {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 15px;
-  font-weight: 600;
-  letter-spacing: 0.01em;
-}
-
-.dsh-voice-brand-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: #39e0b0;
-  box-shadow: 0 0 0 4px rgba(57, 224, 176, 0.14);
-}
-
-.dsh-voice-badge {
-  padding: 2px 7px;
-  border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  color: #9dc9bb;
-  font-size: 10px;
-  font-weight: 500;
-  letter-spacing: 0.04em;
-}
-
-.dsh-voice-close {
+.dsh-voice-top-btn {
   width: 40px;
   height: 40px;
   display: flex;
   align-items: center;
   justify-content: center;
+  padding: 0;
   border: 0;
   border-radius: 50%;
   background: rgba(255, 255, 255, 0.08);
@@ -75,8 +73,16 @@
   -webkit-tap-highlight-color: transparent;
 }
 
-.dsh-voice-close:active {
+.dsh-voice-top-btn:active {
   background: rgba(255, 255, 255, 0.16);
+}
+
+.dsh-voice-top-title {
+  flex: 1;
+  text-align: center;
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
 }
 
 .dsh-voice-error {
@@ -93,7 +99,70 @@
 }
 
 /* ------------------------------------------------------------------------- */
-/* 未开始通话：网关配置 + 开始                                                */
+/* 入口操作表：语音通话 / 设置通话 / 取消                                     */
+/* ------------------------------------------------------------------------- */
+
+.dsh-voice-sheet {
+  width: 100%;
+  max-width: 520px;
+  margin: 0 auto;
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  border-radius: 20px 20px 0 0;
+  overflow: hidden;
+  background: #ececec;
+  color: #111;
+  animation: dsh-voice-sheet-in 0.24s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.dsh-voice-sheet-group {
+  overflow: hidden;
+  border-radius: 20px 20px 0 0;
+  background: #fff;
+}
+
+.dsh-voice-sheet-row,
+.dsh-voice-sheet-cancel {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  box-sizing: border-box;
+  width: 100%;
+  height: 58px;
+  padding: 0 18px;
+  border: 0;
+  background: #fff;
+  color: #111;
+  font: inherit;
+  font-size: 17px;
+  line-height: 1;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.dsh-voice-sheet-row + .dsh-voice-sheet-row {
+  border-top: 1px solid rgba(0, 0, 0, 0.06);
+}
+
+.dsh-voice-sheet-row:active,
+.dsh-voice-sheet-cancel:active {
+  background: #f1f1f1;
+}
+
+.dsh-voice-sheet-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+}
+
+.dsh-voice-sheet-cancel {
+  margin-top: 8px;
+}
+
+/* ------------------------------------------------------------------------- */
+/* 设置通话：网关配置 + 开始                                                  */
 /* ------------------------------------------------------------------------- */
 
 .dsh-voice-idle {
@@ -217,7 +286,7 @@
 }
 
 /* ------------------------------------------------------------------------- */
-/* 通话中：状态球 / 字幕 / 控制条                                             */
+/* 通话中：头像 / 字幕 / 状态 / 三大圆钮                                       */
 /* ------------------------------------------------------------------------- */
 
 .dsh-voice-call {
@@ -225,149 +294,49 @@
   min-height: 0;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  align-items: center;
+  width: 100%;
 }
 
-.dsh-voice-stage {
+.dsh-voice-hero {
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: 4px 0 2px;
+  padding-top: calc(env(safe-area-inset-top, 0px) + clamp(56px, 24vh, 190px));
 }
 
-.dsh-voice-orb {
-  position: relative;
-  width: 122px;
-  height: 122px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  margin-bottom: 14px;
+.dsh-voice-avatar {
+  width: 94px;
+  height: 94px;
+  border-radius: 22px;
+  background: #ffffff;
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.34);
 }
 
-.dsh-voice-ring {
-  position: absolute;
-  inset: 0;
-  border-radius: 50%;
-  background: radial-gradient(circle at 34% 28%, #7df5d1 0%, #1bb98f 46%, #0a6e56 100%);
-  box-shadow: 0 16px 46px rgba(22, 172, 134, 0.35);
-  transition: filter 0.3s ease, opacity 0.3s ease;
-}
-
-.dsh-voice-ring::after {
-  content: "";
-  position: absolute;
-  inset: -11px;
-  border-radius: 50%;
-  border: 1px solid rgba(112, 240, 199, 0.34);
-  opacity: 0;
-  animation: dsh-voice-ripple 2.4s ease-out infinite;
-}
-
-.dsh-voice-bars {
-  position: relative;
-  z-index: 1;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
-  height: 42px;
-}
-
-.dsh-voice-bars i {
-  display: block;
-  width: 5px;
-  height: 34px;
-  border-radius: 4px;
-  background: #04241c;
-  transform-origin: center;
-  animation: dsh-voice-bar 1s ease-in-out infinite alternate;
-}
-
-.dsh-voice-bars i:nth-child(1) { animation-delay: -0.7s; height: 20px; }
-.dsh-voice-bars i:nth-child(2) { animation-delay: -0.35s; height: 30px; }
-.dsh-voice-bars i:nth-child(3) { animation-delay: -0.9s; height: 38px; }
-.dsh-voice-bars i:nth-child(4) { animation-delay: -0.15s; height: 30px; }
-.dsh-voice-bars i:nth-child(5) { animation-delay: -0.55s; height: 20px; }
-
-.dsh-voice[data-state="listening"] .dsh-voice-ring::after {
-  animation-duration: 2.2s;
-}
-
-.dsh-voice[data-state="thinking"] .dsh-voice-ring {
-  filter: hue-rotate(-18deg) brightness(0.95);
-}
-
-.dsh-voice[data-state="thinking"] .dsh-voice-ring::after {
-  animation-duration: 1.15s;
-  border-color: rgba(255, 214, 128, 0.42);
-}
-
-.dsh-voice[data-state="thinking"] .dsh-voice-bars i {
-  animation-duration: 0.55s;
-}
-
-.dsh-voice[data-state="speaking"] .dsh-voice-ring {
-  filter: hue-rotate(28deg) brightness(1.05);
-}
-
-.dsh-voice[data-state="speaking"] .dsh-voice-ring::after {
-  animation-duration: 1.7s;
-  border-color: rgba(131, 238, 255, 0.45);
-}
-
-.dsh-voice[data-state="speaking"] .dsh-voice-bars i {
-  animation-duration: 0.42s;
-}
-
-.dsh-voice[data-state="interrupted"] .dsh-voice-ring {
-  filter: saturate(0.55) brightness(0.9);
-}
-
-.dsh-voice[data-state="interrupted"] .dsh-voice-bars i,
-.dsh-voice[data-state="reconnecting"] .dsh-voice-bars i,
-.dsh-voice[data-state="connecting"] .dsh-voice-bars i {
-  animation-play-state: paused;
-  opacity: 0.4;
-}
-
-.dsh-voice[data-state="interrupted"] .dsh-voice-ring::after,
-.dsh-voice[data-state="reconnecting"] .dsh-voice-ring::after,
-.dsh-voice[data-state="connecting"] .dsh-voice-ring::after {
-  animation: none;
-  opacity: 0;
-}
-
-.dsh-voice[data-state="reconnecting"] .dsh-voice-ring,
-.dsh-voice[data-state="connecting"] .dsh-voice-ring {
-  filter: saturate(0.6) brightness(0.85);
-}
-
-.dsh-voice-state {
-  font-size: 19px;
-  font-weight: 650;
-  letter-spacing: 0.015em;
-  color: #f2fffb;
-}
-
-.dsh-voice-meta {
-  margin-top: 5px;
-  font-size: 12px;
-  color: #85b3a5;
+.dsh-voice-name {
+  margin-top: 10px;
+  color: #f0f4f1;
+  font-size: 20px;
+  font-weight: 400;
+  letter-spacing: 0.01em;
+  text-shadow: 0 1px 10px rgba(0, 0, 0, 0.28);
 }
 
 .dsh-voice-transcript {
   flex: 1;
   min-height: 0;
+  width: 100%;
+  max-width: 336px;
+  margin: 0 auto;
+  padding: 14px 20px 8px;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 12px 13px;
-  border-radius: 18px;
-  border: 1px solid rgba(255, 255, 255, 0.07);
-  background: rgba(255, 255, 255, 0.045);
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  text-align: center;
   -webkit-overflow-scrolling: touch;
   scrollbar-width: none;
 }
@@ -377,183 +346,270 @@
 }
 
 .dsh-voice-turn {
+  width: 100%;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  align-items: center;
+  gap: 8px;
 }
 
+/* 只展示当前一轮字幕；历史轮次保留在 DOM 中但不占用视觉空间 */
 .dsh-voice-turn.is-past {
-  opacity: 0.62;
-  padding-bottom: 10px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  display: none;
 }
 
 .dsh-voice-line {
+  width: 100%;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  align-items: center;
 }
 
 .dsh-voice-who {
-  font-size: 10.5px;
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  color: #7bae9f;
-}
-
-.dsh-voice-line.user .dsh-voice-who {
-  color: #6fe0bb;
-}
-
-.dsh-voice-line.assistant .dsh-voice-who {
-  color: #8bd5f2;
+  display: none;
 }
 
 .dsh-voice-line p {
   margin: 0;
-  font-size: 15px;
-  line-height: 1.68;
-  color: #f0fdf8;
+  text-align: center;
+  color: #f2f7f3;
   word-break: break-word;
   white-space: pre-wrap;
+  text-shadow: 0 1px 12px rgba(0, 0, 0, 0.3);
   -webkit-user-select: text;
   user-select: text;
 }
 
 .dsh-voice-line.user p {
-  color: #cff7e9;
-}
-
-.dsh-voice-line p.is-placeholder {
-  color: rgba(233, 255, 248, 0.36);
-}
-
-.dsh-voice-empty {
-  margin: auto 0;
-  padding: 22px 0;
-  text-align: center;
-  color: #6f9b8d;
+  color: rgba(233, 244, 237, 0.6);
   font-size: 13px;
+  line-height: 1.55;
+}
+
+.dsh-voice-line.assistant p {
+  color: #f2f7f3;
+  font-size: 17px;
+  font-weight: 500;
+  line-height: 1.65;
+}
+
+.dsh-voice-status {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 24px;
+  margin: 0 0 60px;
+  color: #eef4f0;
+  font-size: 17px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  text-shadow: 0 1px 10px rgba(0, 0, 0, 0.3);
+}
+
+.dsh-voice-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 10px;
+}
+
+.dsh-voice-dots i {
+  display: block;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: #c9d5cd;
+  opacity: 0.35;
+  animation: dsh-voice-dot 1.25s ease-in-out infinite;
+}
+
+.dsh-voice-dots i:nth-child(2) {
+  animation-delay: 0.16s;
+}
+
+.dsh-voice-dots i:nth-child(3) {
+  animation-delay: 0.32s;
 }
 
 .dsh-voice-controls {
   flex-shrink: 0;
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: center;
-  gap: 12px;
-  padding: 4px 0 2px;
+  gap: 38px;
+  margin-bottom: calc(env(safe-area-inset-bottom, 0px) + 96px);
 }
 
 .dsh-voice-ctrl {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 6px;
-  min-width: 62px;
+  position: relative;
+  width: 64px;
+  height: 64px;
   padding: 0;
   border: 0;
-  background: transparent;
-  color: #c7ebe0;
-  font-family: inherit;
-  font-size: 11px;
-  line-height: 1.2;
+  border-radius: 50%;
+  background: #fff;
+  color: #101612;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
+  transition:
+    background-color 0.16s ease,
+    color 0.16s ease,
+    opacity 0.16s ease,
+    transform 0.14s ease;
 }
 
-.dsh-voice-ctrl svg {
-  box-sizing: border-box;
-  width: 52px;
-  height: 52px;
-  padding: 14px;
-  border-radius: 50%;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  background: rgba(255, 255, 255, 0.075);
-  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+.dsh-voice-ctrl > svg {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 28px;
+  height: 28px;
+  transform: translate(-50%, -50%);
 }
 
-.dsh-voice-ctrl:active svg {
-  background: rgba(255, 255, 255, 0.15);
+.dsh-voice-ctrl .dsh-voice-ico-mic {
+  width: 27px;
+  height: 27px;
+}
+
+.dsh-voice-ctrl .dsh-voice-ico-interrupt {
+  width: 22px;
+  height: 22px;
+}
+
+.dsh-voice-ctrl .dsh-voice-ico-end {
+  width: 31px;
+  height: 31px;
+}
+
+.dsh-voice-ctrl .dsh-voice-ico-slash {
+  width: 30px;
+  height: 30px;
+}
+
+.dsh-voice-ico-interrupt,
+.dsh-voice-ico-slash {
+  display: none;
+}
+
+.dsh-voice-ctrl[data-off="true"] {
+  background: rgba(255, 255, 255, 0.16);
+  color: #fff;
+  box-shadow: none;
+}
+
+.dsh-voice-ctrl[data-off="true"] .dsh-voice-ico-slash {
+  display: block;
+}
+
+.dsh-voice-ctrl[data-mode="interrupt"] {
+  background: #fff;
+  color: #101612;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+}
+
+.dsh-voice-ctrl[data-mode="interrupt"] .dsh-voice-ico-mic,
+.dsh-voice-ctrl[data-mode="interrupt"] .dsh-voice-ico-slash {
+  display: none;
+}
+
+.dsh-voice-ctrl[data-mode="interrupt"] .dsh-voice-ico-interrupt {
+  display: block;
+}
+
+.dsh-voice-ctrl:active {
+  transform: scale(0.94);
 }
 
 .dsh-voice-ctrl:disabled {
-  opacity: 0.34;
+  opacity: 0.38;
   cursor: default;
+  transform: none;
 }
 
-.dsh-voice-ctrl[data-active="true"] svg {
-  color: #7ff5d2;
-  border-color: rgba(64, 215, 173, 0.55);
-  background: rgba(47, 211, 166, 0.18);
-}
-
-.dsh-voice-ctrl[data-role="mute"][data-active="true"] svg {
-  color: #ffc08a;
-  border-color: rgba(255, 158, 84, 0.5);
-  background: rgba(255, 158, 84, 0.16);
-}
-
-.dsh-voice-ctrl.is-end svg {
-  color: #fff;
-  border-color: #d94449;
+.dsh-voice-ctrl.is-end {
   background: #e5484d;
+  color: #fff;
+  box-shadow: 0 10px 28px rgba(180, 31, 42, 0.34);
 }
 
-.dsh-voice-ctrl.is-end:active svg {
-  background: #c73b40;
+.dsh-voice-ctrl.is-end:active {
+  background: #c93a40;
 }
 
 /* ------------------------------------------------------------------------- */
 /* 动画                                                                       */
 /* ------------------------------------------------------------------------- */
 
-@keyframes dsh-voice-ripple {
-  0% {
-    transform: scale(0.92);
-    opacity: 0.55;
-  }
-  70% {
-    opacity: 0;
-  }
-  100% {
-    transform: scale(1.22);
-    opacity: 0;
-  }
-}
-
-@keyframes dsh-voice-bar {
+@keyframes dsh-voice-sheet-in {
   from {
-    transform: scaleY(0.32);
+    opacity: 0.55;
+    transform: translate3d(0, 28px, 0);
   }
   to {
-    transform: scaleY(1);
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
   }
 }
 
+@keyframes dsh-voice-dot {
+  0%,
+  60%,
+  100% {
+    opacity: 0.35;
+    transform: translateY(0);
+  }
+  30% {
+    opacity: 1;
+    transform: translateY(-1px);
+  }
+}
+
+/* ------------------------------------------------------------------------- */
+/* 小高度屏幕适配                                                             */
+/* ------------------------------------------------------------------------- */
+
 @media (max-height: 640px) {
-  .dsh-voice-orb {
-    width: 96px;
-    height: 96px;
-    margin-bottom: 10px;
+  .dsh-voice-hero {
+    padding-top: calc(env(safe-area-inset-top, 0px) + 12vh);
   }
 
-  .dsh-voice-bars i {
-    height: 26px;
+  .dsh-voice-avatar {
+    width: 80px;
+    height: 80px;
+    border-radius: 20px;
   }
 
-  .dsh-voice-stage {
-    padding-top: 0;
+  .dsh-voice-name {
+    font-size: 18px;
   }
 
-  .dsh-voice-state {
-    font-size: 17px;
+  .dsh-voice-status {
+    margin-bottom: 32px;
+    font-size: 15px;
+  }
+
+  .dsh-voice-controls {
+    gap: 30px;
+    margin-bottom: calc(env(safe-area-inset-bottom, 0px) + 46px);
+  }
+
+  .dsh-voice-ctrl {
+    width: 56px;
+    height: 56px;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .dsh-voice-ring::after,
-  .dsh-voice-bars i {
+  .dsh-voice-dots i,
+  .dsh-voice-sheet {
     animation: none !important;
+  }
+
+  .dsh-voice-ctrl {
+    transition: none;
   }
 }

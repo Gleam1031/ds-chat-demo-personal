@@ -4,7 +4,7 @@
  *  - UI / 通话状态机（idle → listening → thinking → speaking → listening，预留 interrupted）
  *  - WebSocket /ws/voice-chat 信令与 PCM 转发、断线重连
  *  - 原生插件 VoiceCall 负责采集、播放、路由、权限、前台服务
- *  - 半双工：思考/播放阶段关闭原生采集；手动打断按钮为 barge-in 预留入口
+ *  - 半双工：思考/播放阶段关闭原生采集；准备/回答阶段左侧按钮变为「打断」
  */
 (() => {
   'use strict';
@@ -15,21 +15,14 @@
   const STORE_KEY = 'dsh.voice.gateway.v1';
   const DEFAULT_GATEWAY = 'ws://127.0.0.1:8787/ws/voice-chat';
   const MAX_RECONNECT_ATTEMPTS = 6;
-  const ROUTE_TEXT = {
-    speaker: '扬声器',
-    earpiece: '听筒',
-    headset: '有线耳机',
-    bluetooth: '蓝牙',
-    usb: 'USB 耳机',
-  };
   const STATE_TEXT = {
     idle: '准备就绪',
-    connecting: '正在连接…',
+    connecting: '正在连接',
     listening: '正在聆听',
-    thinking: '正在思考…',
-    speaking: '正在回答…',
+    thinking: '正在思考',
+    speaking: '正在回答',
     interrupted: '已打断，继续聆听',
-    reconnecting: '连接中断，正在重连…',
+    reconnecting: '正在重连',
   };
 
   let gateway = DEFAULT_GATEWAY;
@@ -41,7 +34,7 @@
 
   const S = {
     // UI / 状态机
-    view: 'idle', // idle | call
+    view: 'sheet', // sheet（语音通话/设置通话）| setup（网关设置）| call（通话中）
     state: 'idle',
     callActive: false,
     startBusy: false,
@@ -377,13 +370,11 @@
   function renderCurrent() {
     if (!ui) return;
     const { user, assistant } = S.current;
-    ui.userText.textContent = user || '说出你想问的…';
-    ui.userText.classList.toggle('is-placeholder', !user);
+    ui.userText.textContent = user;
     ui.assistantText.textContent = assistant;
-    ui.assistantText.classList.toggle('is-placeholder', !assistant);
-    const empty = !S.history.length && !user && !assistant;
-    ui.emptyHint.hidden = !empty;
-    ui.currentTurn.hidden = empty;
+    ui.userLine.hidden = !user;
+    ui.assistantLine.hidden = !assistant;
+    ui.currentTurn.hidden = !user && !assistant;
     ui.transcript.scrollTop = ui.transcript.scrollHeight;
   }
 
@@ -629,7 +620,7 @@
       S.startBusy = false;
       S.callActive = false;
       S.state = 'idle';
-      S.view = 'idle';
+      S.view = 'setup';
       disposeSocket(true);
       if (plugin) {
         try {
@@ -661,7 +652,7 @@
     const wasInCall = S.view === 'call';
     disposeSocket(true);
     S.state = 'idle';
-    S.view = 'idle';
+    S.view = error ? 'setup' : 'sheet';
     void Promise.resolve()
       .then(() => nativeCall('stopPlayback'))
       .catch(() => {})
@@ -749,16 +740,17 @@
 
   function render() {
     if (!ui) return;
-    const callView = S.view === 'call';
-    ui.idlePanel.hidden = callView;
+    const view = S.view;
+    const callView = view === 'call';
+    ui.overlay.setAttribute('data-view', view);
+    ui.overlay.setAttribute('data-state', S.state);
+    ui.top.hidden = view !== 'setup';
+    ui.sheetPanel.hidden = view !== 'sheet';
+    ui.idlePanel.hidden = view !== 'setup';
     ui.callPanel.hidden = !callView;
 
-    ui.overlay.setAttribute('data-state', S.state);
     ui.stateText.textContent = STATE_TEXT[S.state] || S.state;
-    const route = ROUTE_TEXT[S.output] || '扬声器';
-    ui.meta.textContent = `半双工 · ${route}${S.muted ? ' · 已静音' : ''}${S.headset ? ' · 检测到耳机' : ''}`;
-
-    ui.error.hidden = !S.error;
+    ui.error.hidden = !S.error || view !== 'setup';
     ui.error.textContent = S.error || '';
 
     ui.start.disabled = S.startBusy;
@@ -766,15 +758,17 @@
     ui.gateway.disabled = S.startBusy;
     if (document.activeElement !== ui.gateway) ui.gateway.value = S.gateway;
 
+    const canInterrupt = S.callActive && (S.state === 'thinking' || S.state === 'speaking');
     ui.btnMute.disabled = !S.callActive;
-    ui.btnMute.dataset.active = String(S.muted);
-    ui.btnMuteLabel.textContent = S.muted ? '取消静音' : '静音';
+    ui.btnMute.dataset.mode = canInterrupt ? 'interrupt' : 'mute';
+    ui.btnMute.dataset.off = String(S.muted);
+    ui.btnMute.setAttribute('aria-label', canInterrupt ? '打断' : S.muted ? '取消静音' : '静音');
 
     ui.btnSpeaker.disabled = !S.callActive;
-    ui.btnSpeaker.dataset.active = String(S.speaker);
-    ui.btnSpeakerLabel.textContent = S.speaker ? '扬声器' : '听筒';
+    ui.btnSpeaker.dataset.off = String(!S.speaker);
+    ui.btnSpeaker.setAttribute('aria-pressed', String(S.speaker));
+    ui.btnSpeaker.setAttribute('aria-label', S.speaker ? '扬声器，点击切换到听筒' : '听筒，点击切换到扬声器');
 
-    ui.btnInterrupt.disabled = !(S.callActive && (S.state === 'thinking' || S.state === 'speaking'));
     ui.btnEnd.disabled = !(S.callActive || S.startBusy || callView);
 
     renderCurrent();
@@ -789,18 +783,36 @@
     overlay.setAttribute('aria-label', '语音通话');
     overlay.hidden = true;
     overlay.innerHTML = `
-      <div class="dsh-voice-top">
-        <div class="dsh-voice-brand">
-          <span class="dsh-voice-brand-dot" aria-hidden="true"></span>
-          <span>语音通话</span>
-          <span class="dsh-voice-badge">半双工</span>
-        </div>
-        <button type="button" class="dsh-voice-close" data-role="close" aria-label="关闭语音通话">
+      <div class="dsh-voice-top" data-role="top">
+        <button type="button" class="dsh-voice-top-btn" data-role="back" aria-label="返回语音通话菜单">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M14.5 5 7.5 12l7 7" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+        <div class="dsh-voice-top-title">设置通话</div>
+        <button type="button" class="dsh-voice-top-btn" data-role="close" aria-label="关闭语音通话">
           <svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M5 5l10 10M15 5 5 15" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
         </button>
       </div>
       <div class="dsh-voice-error" data-role="error" role="alert" hidden></div>
-      <div class="dsh-voice-idle" data-role="idlePanel">
+
+      <div class="dsh-voice-sheet" data-role="sheetPanel" hidden>
+        <div class="dsh-voice-sheet-group">
+          <button type="button" class="dsh-voice-sheet-row" data-role="callNow">
+            <span class="dsh-voice-sheet-icon" aria-hidden="true">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none"><path d="M6.6 4h2.7l1.4 3.7-1.9 1.6a12.2 12.2 0 0 0 5.4 5.4l1.6-1.9L19.5 14v2.7a2 2 0 0 1-2.1 1.9A16 16 0 0 1 4.5 6a2 2 0 0 1 2.1-2Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>
+            </span>
+            <span>语音通话</span>
+          </button>
+          <button type="button" class="dsh-voice-sheet-row" data-role="setup">
+            <span class="dsh-voice-sheet-icon" aria-hidden="true">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="3" stroke="currentColor" stroke-width="1.5"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg>
+            </span>
+            <span>设置通话</span>
+          </button>
+        </div>
+        <button type="button" class="dsh-voice-sheet-cancel" data-role="cancel">取消</button>
+      </div>
+
+      <div class="dsh-voice-idle" data-role="idlePanel" hidden>
         <div class="dsh-voice-idle-icon" aria-hidden="true">
           <svg width="34" height="34" viewBox="0 0 24 24" fill="none"><path d="M6.6 3.8h2.9l1.5 4-2 1.7a12.4 12.4 0 0 0 5.5 5.5l1.7-2 4 1.5v2.9a2 2 0 0 1-2.2 2A16.5 16.5 0 0 1 4.6 6a2 2 0 0 1 2-2.2Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>
         </div>
@@ -811,45 +823,39 @@
         <p class="dsh-voice-gateway-hint">Android 真机可先执行 <code>adb reverse tcp:8787 tcp:8787</code>，默认地址即可直连电脑上的网关；也可填写局域网/公网 wss:// 地址。</p>
         <button type="button" class="dsh-voice-start" data-role="start">开始通话</button>
       </div>
+
       <div class="dsh-voice-call" data-role="callPanel" hidden>
-        <div class="dsh-voice-stage">
-          <div class="dsh-voice-orb" aria-hidden="true">
-            <span class="dsh-voice-ring"></span>
-            <div class="dsh-voice-bars"><i></i><i></i><i></i><i></i><i></i></div>
-          </div>
-          <div class="dsh-voice-state" data-role="state" role="status" aria-live="polite">正在聆听</div>
-          <div class="dsh-voice-meta" data-role="meta"></div>
+        <div class="dsh-voice-hero">
+          <div class="dsh-voice-avatar" aria-hidden="true"></div>
+          <div class="dsh-voice-name">DeepSeek</div>
         </div>
         <div class="dsh-voice-transcript" data-role="transcript" aria-live="polite">
           <div data-role="history"></div>
           <div class="dsh-voice-turn" data-role="currentTurn" hidden>
-            <div class="dsh-voice-line user">
-              <span class="dsh-voice-who">你</span>
+            <div class="dsh-voice-line user" data-role="userLine">
               <p data-role="userText"></p>
             </div>
-            <div class="dsh-voice-line assistant">
-              <span class="dsh-voice-who">DeepSeek</span>
+            <div class="dsh-voice-line assistant" data-role="assistantLine">
               <p data-role="assistantText"></p>
             </div>
           </div>
-          <div class="dsh-voice-empty" data-role="emptyHint">开始说话后，字幕会显示在这里</div>
+        </div>
+        <div class="dsh-voice-status" role="status" aria-live="polite">
+          <span class="dsh-voice-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+          <span class="dsh-voice-state" data-role="state">正在聆听</span>
         </div>
         <div class="dsh-voice-controls">
-          <button type="button" class="dsh-voice-ctrl" data-role="mute" data-active="false">
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="9" y="3.5" width="6" height="11" rx="3" stroke="currentColor" stroke-width="1.6"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
-            <span data-role="muteLabel">静音</span>
+          <button type="button" class="dsh-voice-ctrl" data-role="mute" data-mode="mute" data-off="false" aria-label="静音">
+            <svg class="dsh-voice-ico-mic" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 3.6a3 3 0 0 0-3 3v5.2a3 3 0 0 0 6 0V6.6a3 3 0 0 0-3-3Z" fill="currentColor"/><path d="M6.4 11.4a5.6 5.6 0 0 0 11.2 0M12 17v3.4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+            <svg class="dsh-voice-ico-interrupt" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6.5" y="6.5" width="11" height="11" rx="2.4"/></svg>
+            <svg class="dsh-voice-ico-slash" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6 6l12 12" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
           </button>
-          <button type="button" class="dsh-voice-ctrl" data-role="speaker" data-active="true">
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 9.5v5h3.4l4.6 3.6V5.9L7.4 9.5H4Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M15.5 9.2a4 4 0 0 1 0 5.6M18 6.8a7.5 7.5 0 0 1 0 10.4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
-            <span data-role="speakerLabel">扬声器</span>
+          <button type="button" class="dsh-voice-ctrl is-end" data-role="end" aria-label="结束通话">
+            <svg class="dsh-voice-ico-end" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 9.2c-1.6 0-3.1.25-4.6.72v3.1c0 .39-.23.74-.56.9-.98.49-1.87 1.12-2.66 1.85-.18.18-.43.28-.7.28-.28 0-.53-.11-.71-.29L.29 13.4c-.18-.18-.29-.43-.29-.71 0-.28.11-.53.29-.71C3.34 9.1 7.46 7.3 12 7.3s8.66 1.8 11.71 4.68c.18.18.29.43.29.71 0 .28-.11.53-.29.71l-2.48 2.47c-.18.18-.43.29-.71.29-.27 0-.52-.11-.7-.28-.79-.74-1.69-1.36-2.67-1.85-.33-.16-.56-.5-.56-.9v-3.1c-1.5-.46-3-.71-4.6-.71Z" fill="currentColor"/></svg>
           </button>
-          <button type="button" class="dsh-voice-ctrl" data-role="interrupt" disabled>
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="6.5" y="6.5" width="11" height="11" rx="2" stroke="currentColor" stroke-width="1.6"/></svg>
-            <span>打断</span>
-          </button>
-          <button type="button" class="dsh-voice-ctrl is-end" data-role="end">
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4.5 14.5c4.6-4.4 10.4-4.4 15 0l-2.4 2.6-3-1.2-.4-2a13 13 0 0 0-3.4 0l-.4 2-3 1.2-2.4-2.6Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>
-            <span>结束</span>
+          <button type="button" class="dsh-voice-ctrl" data-role="speaker" data-off="false" aria-label="扬声器">
+            <svg class="dsh-voice-ico-speaker" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 9.4v5.2h3.6L12.8 18.6V5.4L7.6 9.4H4Z" fill="currentColor"/><path d="M15.8 9.2a4.1 4.1 0 0 1 0 5.6M18.2 6.8a7.6 7.6 0 0 1 0 10.4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+            <svg class="dsh-voice-ico-slash" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6 6l12 12" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
           </button>
         </div>
       </div>
@@ -863,43 +869,75 @@
     ui = {
       overlay,
       refs,
+      top: refs.top,
+      sheetPanel: refs.sheetPanel,
       idlePanel: refs.idlePanel,
       callPanel: refs.callPanel,
       gateway: refs.gateway,
       start: refs.start,
       error: refs.error,
       stateText: refs.state,
-      meta: refs.meta,
       transcript: refs.transcript,
       history: refs.history,
       currentTurn: refs.currentTurn,
+      userLine: refs.userLine,
+      assistantLine: refs.assistantLine,
       userText: refs.userText,
       assistantText: refs.assistantText,
-      emptyHint: refs.emptyHint,
       btnMute: refs.mute,
-      btnMuteLabel: refs.muteLabel,
       btnSpeaker: refs.speaker,
-      btnSpeakerLabel: refs.speakerLabel,
-      btnInterrupt: refs.interrupt,
       btnEnd: refs.end,
       btnClose: refs.close,
+      btnBack: refs.back,
+      btnCallNow: refs.callNow,
+      btnSetup: refs.setup,
+      btnCancel: refs.cancel,
     };
 
     ui.start.addEventListener('click', () => {
+      S.error = '';
       void startCall();
+    });
+    ui.btnCallNow.addEventListener('click', () => {
+      S.error = '';
+      void startCall();
+    });
+    ui.btnSetup.addEventListener('click', () => {
+      S.error = '';
+      S.view = 'setup';
+      render();
+    });
+    ui.btnCancel.addEventListener('click', () => {
+      S.error = '';
+      closeOverlayUi();
+    });
+    ui.btnBack.addEventListener('click', () => {
+      S.error = '';
+      S.view = 'sheet';
+      render();
     });
     ui.btnEnd.addEventListener('click', () => {
       void endCallByUser();
     });
     ui.btnMute.addEventListener('click', () => {
+      if (ui.btnMute.dataset.mode === 'interrupt') {
+        interrupt();
+        return;
+      }
       void toggleMute();
     });
     ui.btnSpeaker.addEventListener('click', () => {
       void toggleSpeaker();
     });
-    ui.btnInterrupt.addEventListener('click', interrupt);
     ui.btnClose.addEventListener('click', () => {
       void endCallByUser();
+    });
+    overlay.addEventListener('click', (event) => {
+      // 操作表模式下点击遮罩空白处收起
+      if (event.target === overlay && S.view === 'sheet') {
+        S.error = '';
+        closeOverlayUi();
+      }
     });
     ui.gateway.addEventListener('input', () => {
       S.gateway = ui.gateway.value;
@@ -912,6 +950,7 @@
     ui.gateway.addEventListener('keydown', (event) => {
       if (event.key === 'Enter' && !S.startBusy) {
         event.preventDefault();
+        S.error = '';
         void startCall();
       }
     });
@@ -922,7 +961,7 @@
   function openOverlay() {
     if (!ui) buildOverlay();
     S.error = '';
-    S.view = S.callActive ? 'call' : 'idle';
+    S.view = S.callActive || S.startBusy ? 'call' : 'sheet';
     ui.overlay.hidden = false;
     ui.gateway.value = S.gateway;
     render();
