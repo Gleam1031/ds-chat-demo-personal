@@ -7,7 +7,7 @@
 |---|---|
 | ![语音通话待机页](./voice-call-idle.png) | ![语音通话回答中](./voice-call-speaking.png) |
 
-| 输入栏（空输入：仅语音输入 + 「+」） | 浅色主题：点开「+」 | 深色主题：点开「+」 |
+| 输入栏（空输入：语音输入 + 「+」+ 发送） | 浅色主题：点开「+」 | 深色主题：点开「+」 |
 |---|---|---|
 | ![输入栏空输入](./voice-call-plus-empty.png) | ![浅色附件面板](./voice-call-plus-menu.png) | ![深色附件面板](./voice-call-plus-menu-dark.png) |
 
@@ -27,7 +27,7 @@
 ### 既有约束
 
 - 壳层 UI 通过 `scripts/ui/` 注入，不进入 chat-demo 的 React 树；`.frame` 上不能写 `:has()` / CSS 自定义属性（长会话性能约束）。
-- 不能破坏文本聊天：语音通话本体不改 chat-demo 源码；输入栏入口与布局通过 `patches/0001` 调整——点输入栏「+」在下方展开微信式四宫格附件面板（拍摄 / 相册 / 语音通话 / 文件）。空输入时右侧只保留语音输入与「+」，有文字/附件/生成中才显示发送（停止）按钮。
+- 不能破坏文本聊天：语音通话本体不改 chat-demo 源码；输入栏入口与布局通过 `patches/0001` 调整——点输入栏「+」在下方展开微信式四宫格附件面板（拍摄 / 相册 / 语音通话 / 文件）。右侧始终保留语音输入、「+」与发送（生成中为停止）按钮；空输入时发送键为禁用外观。
 - 不直接手改 `dist/` 作为最终方案：新增 `scripts/build-web.mjs` / `scripts/build-android.mjs` 把“补丁 → rspack → 复制 → 注入 → cap copy → gradle → 复制 APK”串成可重复流程。
 
 ## 2. 实施计划与实际进度
@@ -40,7 +40,7 @@
 | 4 | Web 层：状态机、WebSocket、断线重连、通话 UI、开始/结束/静音/扬声器/打断/字幕 | ✅ `scripts/ui/shell-voice-call.{js,css}` |
 | 5 | 联调验收（权限、判停、TTS、扬声器、后台/锁屏、打断、重连） | ✅ Android 主体通过（见第 5 节）；iOS 待 macOS 编译与真机测试 |
 | 6 | 可重复构建流程 | ✅ `node scripts/build-web.mjs` / `node scripts/build-android.mjs`；本机已验证构建成功 |
-| 7 | 输入栏布局：微信式「+」附件面板（拍摄/相册/语音通话/文件），空输入隐藏发送按钮 | ✅ 通过补丁修改 chat-demo 的 `ChatInput.tsx` / `ChatInput.module.css` / `icons.tsx` / i18n；真机验证面板、相册、拍摄、文件、语音通话入口 |
+| 7 | 输入栏布局：微信式「+」附件面板（拍摄/相册/语音通话/文件），发送键始终显示 | ✅ 通过补丁修改 chat-demo 的 `ChatInput.tsx` / `ChatInput.module.css` / `icons.tsx` / i18n；真机验证面板、相册、拍摄、文件、语音通话入口与发送键 |
 
 ## 3. 最终实现
 
@@ -106,7 +106,7 @@ test/gateway.test.js    WebSocket 全链路 + interrupt 集成测试
 - `scripts/apply-shell-ui.mjs`：把 `shell-voice-call.{css,js}` 加入注入清单（因此每次 `dist` 重建后都会自动注入，不手改 dist）。
 - 输入栏「+」附件面板（通过 `patches/0001` 改 chat-demo 源码，`ChatInput.tsx` + `ChatInput.module.css`）：点「+」时先收起键盘，在输入栏下方展开整宽面板，四宫格卡片为「拍摄 / 相册 / 语音通话 / 文件」。图标和标签都在同一圆角卡片内，图案面积缩小（图标 20px，卡片约 80×66px @360 宽）以增大留白；配色按参考图：浅色面板 `#ffffff` / 卡片 `#f5f5f5` / 黑字，深色面板 `#0f0f0f` / 卡片 `#3c3c3c` / 浅字 `#f2f2f2`。
 - 面板动画（性能版）：面板 `position: fixed` 贴合视口底部，展开/收起只动 `transform`/`opacity`（0.26s，`cubic-bezier(0.22,0.61,0.36,1)`），输入栏用同步 `translate3d` 上移；上移距离在打开时按「输入栏底边 + 面板高度 + 8px - 视口高度」计算（并监听 resize），**不逐帧改变布局高度**、**不写 `<html>` 属性**（避免长会话整棵 DOM 重算样式）。提示语保留在布局中，被固定面板遮挡，面板收起后自然露出（不再用全局属性隐藏）。卡片按压有缩放反馈，`prefers-reduced-motion` 下关闭动画。展开/收起时保留面板 DOM，`visibility` / `aria-hidden` / `tabIndex` 同步；点击面板外、输入框聚焦、再次点「+」或选择任一项时收起。
-- 相册：新增隐藏 `<input type="file" accept="image/*" multiple>` 与 `albumInputRef`，选图后走原有 `acceptFiles` → 附件上传/预览链路；「拍摄」仍是 `capture="environment"` 的相机 input，「文件」仍是通用文件选择。相机与文件的 IconButton 从工具行移除（保留原隐藏 input、上传与附件逻辑）；空输入时右侧只显示语音输入与「+」，有文字/附件/生成中才显示发送/停止；新增 `IconAlbumOutline16`、`IconPlusCircleOutline16`、`IconPhoneOutline16` 与 i18n `album`（同时将 `takePhoto`/`uploadFile` 文案改为「拍摄」/「文件」）。
+- 相册：新增隐藏 `<input type="file" accept="image/*" multiple>` 与 `albumInputRef`，选图后走原有 `acceptFiles` → 附件上传/预览链路；「拍摄」仍是 `capture="environment"` 的相机 input，「文件」仍是通用文件选择。相机与文件的 IconButton 从工具行移除（保留原隐藏 input、上传与附件逻辑）；右侧始终保留语音输入、「+」与发送（生成中切换为停止），空输入时发送键为禁用外观；新增 `IconAlbumOutline16`、`IconPlusCircleOutline16`、`IconPhoneOutline16` 与 i18n `album`（同时将 `takePhoto`/`uploadFile` 文案改为「拍摄」/「文件」）。
 - 语音通话本体与全屏 UI 仍为壳层注入；文本聊天的输入、发送、附件、会话与设置逻辑未改。
 
 ### 3.5 可重复构建
@@ -181,12 +181,12 @@ node --test
 | 断线重连 | 杀掉并重启网关：客户端自动重连，使用原 `sessionId` 重新 `start`，UI 回到 `listening`；服务端保留已完成对话历史（未完成轮丢弃） |
 | 后台/锁屏（聆听） | 锁屏后 `mWakefulness=Asleep` 持续 6 秒；网关帧计数持续增长（如 5961 → 6965），WebSocket 不断、采集继续；`dumpsys` 显示前台服务 `isForeground=true`，通知存在 |
 | 后台/锁屏（播放） | 在 `speaking` 时锁屏；1.7 秒后 `mWakefulness=Asleep`、`dumpsys audio` 的 `Playback active: true`、UI 仍为 `speaking`；等待后原生播放排空，UI 回到 `listening`（期间 WebView/网关保持事件收发） |
-| 文本聊天不受影响 | 输入栏布局调整只移动了相机/文件/语音通话入口并条件显示发送按钮；原有隐藏 input、上传、草稿、发送与设置逻辑未改；真机打开 App 后欢迎页/输入框/设置正常渲染。为避免污染用户会话，语音联调期间未发送新的文本消息 |
-| 「+」附件面板 | 空输入时右侧只显示语音输入与「+」；点「+」后面板固定贴合视口底部（360×94 CSS px），输入栏上移 74px 后与面板保留 8px 间距，四项为「拍摄 / 相册 / 语音通话 / 文件」。点「文件」打开系统文档选择器（`com.android.documentsui/.picker.PickActivity`）；点「拍摄」打开系统相机（`com.android.camera/.CameraActivity`）；点「相册」打开系统照片选择器（`com.android.providers.media.module/...PhotoPickerGetContentActivity`，系统 UI 显示「照片 / 相册」）；点「语音通话」打开全屏通话层。各选择器返回后输入栏恢复 |
+| 文本聊天不受影响 | 输入栏布局调整只移动了相机/文件/语音通话入口，并恢复始终显示的发送键（空输入为禁用外观、生成中为停止键）；原有隐藏 input、上传、草稿、发送与设置逻辑未改；真机打开 App 后欢迎页/输入框/设置正常渲染。为避免污染用户会话，语音联调期间未发送新的文本消息 |
+| 「+」附件面板 | 空输入时右侧依次显示语音输入、「+」与禁用外观的发送键；点「+」后面板固定贴合视口底部（360×94 CSS px），输入栏上移 74px 后与面板保留 8px 间距，四项为「拍摄 / 相册 / 语音通话 / 文件」。点「文件」打开系统文档选择器（`com.android.documentsui/.picker.PickActivity`）；点「拍摄」打开系统相机（`com.android.camera/.CameraActivity`）；点「相册」打开系统照片选择器（`com.android.providers.media.module/...PhotoPickerGetContentActivity`，系统 UI 显示「照片 / 相册」）；点「语音通话」打开全屏通话层。各选择器返回后输入栏恢复 |
 | 键盘/收起 | 键盘打开（WebView 高度 448 CSS px）时点「+」，键盘收起（`innerHeight` 回到 724）并在输入栏下方展开面板；输入栏上移量仍为 74px、面板仍为 360×94（说明偏移计算不依赖键盘高度）。提示语保留原位、被面板遮挡，面板收起后露出。点击/聚焦输入框会收起面板；点击消息区域（面板外）也会收起 |
 | 面板外观/配色 | 手机上面板铺满屏幕宽度；卡片为 80×66 CSS px、图标 20px、图标与标签同在卡片内。实测样式：浅色面板 `rgb(255,255,255)`、卡片 `rgb(245,245,245)`、文字 `rgb(0,0,0)`；深色面板 `rgb(15,15,15)`、卡片 `rgb(60,60,60)`、文字 `rgb(242,242,242)`，与参考图取色一致 |
 | 展开/收起动画 | 面板固定贴底，动画期间高度恒为 94 CSS px、输入栏根高度恒为 106px（不再逐帧改布局）。展开采样（约 35ms）：面板 top 724 → 692 → 667 → 651 → 638 → 633 → 631 → 630，输入栏底边 696 → 671 → 651 → 639 → 628 → 625 → 623 → 622；收起反向 630 → 662 → 687 → 703 → 713 → 719 → 722 → 724。首页 360px 宽 rAF：展开 29 帧平均 16.7ms / p95 16.7ms / 最大 16.7ms；收起 27 帧平均 16.7ms / p95 16.8ms / 最大 16.8ms |
-| 有内容时 | 输入文字后右侧变为「语音输入 / + / 发送（生成中为停止）」；清空草稿后发送按钮消失，恢复「语音输入 / +」 |
+| 发送键 | 始终显示在右侧末尾：空输入时为禁用外观，输入文字/添加附件后高亮，生成中切换为停止键；清空草稿后恢复禁用外观（按钮仍在） |
 
 ### 5.3 复现测试的方法
 

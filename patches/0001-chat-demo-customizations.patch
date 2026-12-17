@@ -573,7 +573,7 @@ index 528913c..acc57fd 100644
  export = styles;
  
 diff --git a/src/components/chatInput/ChatInput.tsx b/src/components/chatInput/ChatInput.tsx
-index 7a66a71..2e07590 100644
+index 7a66a71..2867fd6 100644
 --- a/src/components/chatInput/ChatInput.tsx
 +++ b/src/components/chatInput/ChatInput.tsx
 @@ -1,8 +1,12 @@
@@ -649,19 +649,15 @@ index 7a66a71..2e07590 100644
  
    useLayoutEffect(() => {
      const toggles = togglesRef.current
-@@ -131,8 +171,11 @@ const Input = ({ sessionId }: { sessionId: string | null }) => {
- 
-   // 排队、上传中或上传失败的附件都留在输入框，全部上传成功后才能发送
+@@ -133,6 +173,7 @@ const Input = ({ sessionId }: { sessionId: string | null }) => {
    const canSend = !importingHistory && !streaming && voice.status === 'idle' && draftReady
-+  /** 空输入时右侧只保留语音输入与「+」，有文字/附件/生成中才出现发送（停止）按钮 */
-+  const showSend = streaming || text.trim().length > 0 || attachments.length > 0
  
    const send = () => {
 +    setPlusOpen(false)
      if (
        useChatStore.getState().importingHistory ||
        voice.status !== 'idle' ||
-@@ -152,140 +195,267 @@ const Input = ({ sessionId }: { sessionId: string | null }) => {
+@@ -152,140 +193,265 @@ const Input = ({ sessionId }: { sessionId: string | null }) => {
      }
    }
  
@@ -879,32 +875,30 @@ index 7a66a71..2e07590 100644
 +                  event.target.value = ''
 +                }}
 +              />
-+              {showSend ? (
-+                streaming && sessionId ? (
-+                  <button
-+                    type="button"
-+                    className={styles.sendButton}
-+                    aria-label={t('chatInputStopButtonTooltip')}
-+                    onClick={() => {
-+                      setPlusOpen(false)
-+                      stopReadAloud()
-+                      stopReply(sessionId)
-+                    }}
-+                  >
-+                    <IconStopFill16 />
-+                  </button>
-+                ) : (
-+                  <button
-+                    type="button"
-+                    className={clsx(styles.sendButton, !canSend && styles.disabled)}
-+                    aria-label={t('send')}
-+                    aria-disabled={!canSend}
-+                    onClick={send}
-+                  >
-+                    <IconSendOutline16 />
-+                  </button>
-+                )
-+              ) : null}
++              {streaming && sessionId ? (
++                <button
++                  type="button"
++                  className={styles.sendButton}
++                  aria-label={t('chatInputStopButtonTooltip')}
++                  onClick={() => {
++                    setPlusOpen(false)
++                    stopReadAloud()
++                    stopReply(sessionId)
++                  }}
++                >
++                  <IconStopFill16 />
++                </button>
++              ) : (
++                <button
++                  type="button"
++                  className={clsx(styles.sendButton, !canSend && styles.disabled)}
++                  aria-label={t('send')}
++                  aria-disabled={!canSend}
++                  onClick={send}
++                >
++                  <IconSendOutline16 />
++                </button>
++              )}
 +            </div>
 +          </div>
 +          {dragging ? <DragMask /> : null}

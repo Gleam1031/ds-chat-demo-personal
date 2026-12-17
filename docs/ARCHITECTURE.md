@@ -70,7 +70,7 @@
 ```
 chat-demo/        上游源码。所有定制改动都通过补丁记录，不直接依赖工作区改动
 deepseek-shell/   壳工程：dist（webDir）、Android 工程、壳层脚本、补丁、文档
-  patches/0001-chat-demo-customizations.patch   ← 唯一的上游改动入口（208.7 KB，51 文件 +4539/−219）
+  patches/0001-chat-demo-customizations.patch   ← 唯一的上游改动入口（208.3 KB，51 文件 +4535/−219）
   scripts/ui/shell-*.js|css                     ← 壳层注入
   scripts/apply-shell-ui.mjs                    ← 注入 + 生成第三方许可清单
 ```
