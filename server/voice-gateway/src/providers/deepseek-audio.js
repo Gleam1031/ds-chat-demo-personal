@@ -34,7 +34,7 @@ export async function* deepseekTts(text, { config, signal } = {}) {
     },
     body: JSON.stringify({
       text,
-      voice_id: config.tts.voice || 'stella',
+      voice_id: config.tts.voice || 'tide',
       format: 'pcm',
       filter_markdown: true,
     }),

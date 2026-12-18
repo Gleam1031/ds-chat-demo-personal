@@ -228,7 +228,7 @@ node src/server.js        # ws://0.0.0.0:8787/ws/voice-chat；自动读取 .env�
 ```
 
 - Android 真机先做 `adb reverse tcp:8787 tcp:8787`，App 内默认网关地址即 `ws://127.0.0.1:8787/ws/voice-chat`；也可以填 `wss://` 地址。当前为开发阶段放开了 clear-text/mixed-content，生产必须改 `wss://` 并移除放行配置。
-- 网关会自动加载 `server/voice-gateway/.env`（Node ≥ 20.12）。真实 DeepSeek 配置：填入 `DEEPSEEK_API_KEY`，并把 `LLM_PROVIDER` / `ASR_PROVIDER` / `TTS_PROVIDER` 都设为 `deepseek`（ASR/TTS 与 LLM 复用同一个 key，TTS 音色默认 `stella`，可选 `tide`）；也可改用 `openai` provider 接 OpenAI 兼容语音服务。模板见 `server/voice-gateway/.env.example`。
+- 网关会自动加载 `server/voice-gateway/.env`（Node ≥ 20.12）。真实 DeepSeek 配置：填入 `DEEPSEEK_API_KEY`，并把 `LLM_PROVIDER` / `ASR_PROVIDER` / `TTS_PROVIDER` 都设为 `deepseek`（ASR/TTS 与 LLM 复用同一个 key，TTS 音色默认 `tide`，可选 `stella`）；也可改用 `openai` provider 接 OpenAI 兼容语音服务。模板见 `server/voice-gateway/.env.example`。
 
 ## 填入 API Key
 

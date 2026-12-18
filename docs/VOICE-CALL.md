@@ -66,7 +66,7 @@ test/deepseek-audio.test.js  DeepSeek ASR/TTS 适配器请求与流式单测
 ```
 
 - 默认 `ASR_PROVIDER=mock / LLM_PROVIDER=mock / TTS_PROVIDER=mock`，无需任何密钥即可跑通全链路（mock TTS 产出可听见的提示音，用于验证播放链路）。
-- 网关会自动读取 `server/voice-gateway/.env`（Node ≥ 20.12）。真实 DeepSeek：填入 `DEEPSEEK_API_KEY`，并设置 `LLM_PROVIDER=deepseek`、`ASR_PROVIDER=deepseek`、`TTS_PROVIDER=deepseek`；ASR/TTS 自动复用 DeepSeek key 与 `DEEPSEEK_BASE_URL`，TTS 默认音色 `stella`（可选 `tide`），ASR 自动识别语种。OpenAI 兼容服务仍用 `openai` provider 单独配置。
+- 网关会自动读取 `server/voice-gateway/.env`（Node ≥ 20.12）。真实 DeepSeek：填入 `DEEPSEEK_API_KEY`，并设置 `LLM_PROVIDER=deepseek`、`ASR_PROVIDER=deepseek`、`TTS_PROVIDER=deepseek`；ASR/TTS 自动复用 DeepSeek key 与 `DEEPSEEK_BASE_URL`，TTS 默认音色 `tide`（可选 `stella`），ASR 自动识别语种。OpenAI 兼容服务仍用 `openai` provider 单独配置。
 - 半双工：一轮从 `asr_final` 到 `tts_end` 之间丢弃上行 PCM；支持客户端 `interrupt` 中止 LLM/TTS。
 - 协议细节、错误码、重连语义见协议文档。
 
@@ -200,7 +200,7 @@ node --test
 
 ### 5.3 复现测试的方法
 
-1. 启动网关：`cd server/voice-gateway && node src/server.js`（自动读取目录下 `.env`，Node ≥ 20.12；无密钥用 mock）。真实 DeepSeek：在 `.env` 中填写 `DEEPSEEK_API_KEY=`，令 `LLM_PROVIDER=deepseek`、`ASR_PROVIDER=deepseek`、`TTS_PROVIDER=deepseek`；ASR/TTS 复用同一个 key，默认音色 `stella`。诊断可加 `VAD_DEBUG=1`。
+1. 启动网关：`cd server/voice-gateway && node src/server.js`（自动读取目录下 `.env`，Node ≥ 20.12；无密钥用 mock）。真实 DeepSeek：在 `.env` 中填写 `DEEPSEEK_API_KEY=`，令 `LLM_PROVIDER=deepseek`、`ASR_PROVIDER=deepseek`、`TTS_PROVIDER=deepseek`；ASR/TTS 复用同一个 key，默认音色 `tide`。诊断可加 `VAD_DEBUG=1`。
 2. `adb reverse tcp:8787 tcp:8787`；构建并安装 `node scripts/build-android.mjs` 产出的 APK。
 3. 点输入栏右下角「+」→「语音通话」→ 弹出操作表；首次在「设置通话」填好网关地址后返回，点「语音通话」开始（也可在设置页直接点「开始通话」）→ 允许麦克风 → 对着手机说话，停顿约 0.8 秒自动发送。
 4. 观察界面状态与网关日志；聆听时点左侧圆钮静音，思考/回答时点左侧圆钮打断，右侧圆钮切换扬声器/听筒，中间红色按钮结束。

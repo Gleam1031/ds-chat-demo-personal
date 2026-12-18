@@ -36,7 +36,7 @@ export const config = {
     apiKey: ttsProvider === 'deepseek' ? process.env.TTS_API_KEY || deepseekApiKey : process.env.TTS_API_KEY || '',
     baseUrl: ttsProvider === 'deepseek' ? deepseekBaseUrl : (process.env.TTS_BASE_URL || openaiBaseUrl).replace(/\/+$/, ''),
     model: process.env.TTS_MODEL || 'gpt-4o-mini-tts',
-    voice: process.env.TTS_VOICE || (ttsProvider === 'deepseek' ? 'stella' : 'alloy'),
+    voice: process.env.TTS_VOICE || (ttsProvider === 'deepseek' ? 'tide' : 'alloy'),
   },
   vad: {
     threshold: num(process.env.VAD_THRESHOLD, 0.018),
