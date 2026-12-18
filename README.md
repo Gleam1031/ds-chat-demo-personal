@@ -1,7 +1,7 @@
 # DS Demo —— DeepSeek 原生壳 App（Capacitor）
 
-> ## ⬇️ 最新版下载：[**DS-Demo-v1.0.8.apk**](https://github.com/Gleam1031/ds-chat-demo-personal/releases/download/v1.0.8/DS-Demo-v1.0.8.apk)
-> 5.96 MB · Android 7.0+（minSdk 24）· versionCode 108 —— 修复**超长上下文卡顿**、消息列表窗口化、思考链默认折叠
+> ## ⬇️ 最新版下载：[**DS-Demo-v1.0.9.apk**](https://github.com/Gleam1031/ds-chat-demo-personal/releases/download/v1.0.9/DS-Demo-v1.0.9.apk)
+> 5.98 MB · Android 7.0+（minSdk 24）· versionCode 109 —— 新增**语音通话**、**微信式附件面板**（拍摄 / 相册 / 语音通话 / 文件）
 >
 > 覆盖安装即可升级，聊天记录 / API Key / 个性化设置都会保留。
 
@@ -9,7 +9,8 @@
 
 | 版本 | 说明 | 下载 |
 | --- | --- | --- |
-| **v1.0.8**（最新） | 修复**超长上下文卡顿**：消息列表窗口化（开头 + 最近 64 轮常驻，向上滚动分块展开）、去掉 `.frame` 上的 `:has()` 与自定义属性（打字 110–160ms → 0–1ms）；思考链默认折叠、单击任意位置折叠（长按复制不误触） | [**DS-Demo-v1.0.8.apk**](https://github.com/Gleam1031/ds-chat-demo-personal/releases/download/v1.0.8/DS-Demo-v1.0.8.apk) |
+| **v1.0.9**（最新） | 新增**语音通话**（半双工，原生采集/播放，实时字幕、可打断、扬声器/听筒切换；需自备语音网关）、**微信式附件面板**（拍摄 / 相册 / 语音通话 / 文件，新增相册）与常驻发送键；设置页布局整理 | [**DS-Demo-v1.0.9.apk**](https://github.com/Gleam1031/ds-chat-demo-personal/releases/download/v1.0.9/DS-Demo-v1.0.9.apk) |
+| v1.0.8 | 修复**超长上下文卡顿**：消息列表窗口化（开头 + 最近 64 轮常驻，向上滚动分块展开）、去掉 `.frame` 上的 `:has()` 与自定义属性（打字 110–160ms → 0–1ms）；思考链默认折叠、单击任意位置折叠（长按复制不误触） | [DS-Demo-v1.0.8.apk](https://github.com/Gleam1031/ds-chat-demo-personal/releases/download/v1.0.8/DS-Demo-v1.0.8.apk) |
 | v1.0.7 | **仪表盘**（Token 总用量 / 上下文占比 / 本会话金额）、**上下文压缩键**（把早期轮次压成摘要，可撤销）、**代码优化补丁**（会话列表窗口化、避免强制重排、修复顶栏遮挡与启动灰屏）、思政模式 | [DS-Demo-v1.0.7.apk](https://github.com/Gleam1031/ds-chat-demo-personal/releases/download/v1.0.7/DS-Demo-v1.0.7.apk) |
 | v1.0.6 | 新增「UI 美化」页（壁纸 + 透明聊天框，总开关直接放在通用设置行）、「系统提示词」可折叠（保存后自动收起） | [DS-Demo-v1.0.6.apk](https://github.com/Gleam1031/ds-chat-demo-personal/releases/download/v1.0.6/DS-Demo-v1.0.6.apk) |
 | v1.0.5 | 毛玻璃输入框与用户气泡（浅色白玻璃／深色黑玻璃）、个性新增玻璃开关与不透明度滑条、修复手机端回车不能换行 | [DS-Demo-v1.0.5.apk](https://github.com/Gleam1031/ds-chat-demo-personal/releases/download/v1.0.5/DS-Demo-v1.0.5.apk) |
@@ -212,9 +213,9 @@ chat-demo 用 `blob:` URL 打开附件，而 Capacitor 的 WebView 既不能把 
 
 以前回车键同时也是发送键，手机上根本没法打换行。现在**手机端回车（含软键盘上的发送键）只换行**，发送统一走右下角按钮；桌面端仍是 Enter 发送、Shift+Enter 换行。输入框会跟着行数自动长高。
 
-## 语音通话（开发中，尚未发布）
+## 语音通话（v1.0.9 起，需自备语音网关）
 
-在 v1.0.8 的壳上新增了半双工语音通话：输入栏右下角「+」→「语音通话」→ 微信式底部操作表（语音通话 / 设置通话 / 取消）；通话页参考微信（头像块 + 名称、三点状态、麦克风 / 红色挂断 / 扬声器三个大圆钮，思考/回答时左侧圆钮变为打断），中间保留当前一轮字幕。说话停顿后自动发送，DeepSeek（经自建语音网关）回答并实时显示字幕、由原生播放 TTS；支持静音、扬声器/听筒切换、手动打断、断线重连，Android 用麦克风前台服务支持后台/锁屏。iOS 已实现 AVAudioEngine + CallKit 代码，但尚未在 Xcode 编译/真机验证。
+v1.0.9 新增半双工语音通话：输入栏右下角「+」→「语音通话」→ 微信式底部操作表（语音通话 / 设置通话 / 取消）；通话页参考微信（头像块 + 名称、三点状态、麦克风 / 红色挂断 / 扬声器三个大圆钮，思考/回答时左侧圆钮变为打断），中间保留当前一轮字幕。说话停顿后自动发送，DeepSeek（经自建语音网关）回答并实时显示字幕、由原生播放 TTS；支持静音、扬声器/听筒切换、手动打断、断线重连，Android 用麦克风前台服务支持后台/锁屏。iOS 已实现 AVAudioEngine + CallKit 代码，但尚未在 Xcode 编译/真机验证。
 
 输入栏「+」现在按微信样式在下方展开整宽附件面板：四宫格卡片为「拍摄 / 相册 / 语音通话 / 文件」（新增相册选图），卡片配色与比例按参考图（浅色 `#f5f5f5` 卡片 / 白底 / 黑字，深色 `#3c3c3c` 卡片 / `#0f0f0f` 底 / 浅字），展开/收起带 260ms 的 `transform`/`opacity` 动画（不逐帧改布局）。右侧始终保留语音输入、「+」与发送（生成中为停止）三个按钮：空输入时发送键呈禁用外观，有文字/附件可发送时高亮，生成中变为停止键（布局参考：左侧保留「深度思考 / 智能搜索」）。
 
