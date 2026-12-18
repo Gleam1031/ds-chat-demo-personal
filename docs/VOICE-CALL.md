@@ -1,6 +1,6 @@
 # 语音通话功能：探查、实施计划与联调记录
 
-> 日期：2026-12-16（2026-12-17 更新语音通话 UI）　设备：vivo V2444A（Android 15 / API 35，720×1608）　应用版本：v1.0.8（versionCode 108）
+> 日期：2026-12-16（2026-12-17 更新语音通话 UI；2026-12-18 接入 DeepSeek 官方语音）　设备：vivo V2444A（Android 15 / API 35，720×1608）　应用版本：v1.0.8（versionCode 108）
 > 接口契约见 [VOICE-CALL-PROTOCOL.md](./VOICE-CALL-PROTOCOL.md)；壳工程总体架构见 [ARCHITECTURE.md](./ARCHITECTURE.md)。
 
 | 入口操作表（输入栏「+」→ 语音通话） | 通话中：正在聆听 | 通话中：正在回答（字幕 + 原生播放） |
@@ -35,7 +35,7 @@
 | 阶段 | 计划 | 状态 |
 |---|---|---|
 | 1 | 探查仓库并输出实施计划（本节） | ✅ |
-| 2 | 定义 `/ws/voice-chat` 协议与音频格式；无服务端则先做 mock 网关 | ✅ `docs/VOICE-CALL-PROTOCOL.md` + `server/voice-gateway`（VAD、mock ASR/LLM/TTS、DeepSeek/OpenAI 兼容适配器、测试） |
+| 2 | 定义 `/ws/voice-chat` 协议与音频格式；无服务端则先做 mock 网关 | ✅ `docs/VOICE-CALL-PROTOCOL.md` + `server/voice-gateway`（VAD、mock ASR/LLM/TTS、DeepSeek 官方 LLM/ASR/TTS、OpenAI 兼容 ASR/TTS 适配器、测试） |
 | 3 | 原生层：Android 权限/前台服务/实时 PCM 采集与播放/听筒扬声器/耳机路由；iOS 权限/后台模式/CallKit/AVAudioEngine | ✅ 代码与配置完成；Android 已编译真机验证，**iOS 未编译** |
 | 4 | Web 层：状态机、WebSocket、断线重连、通话 UI、开始/结束/静音/扬声器/打断/字幕 | ✅ `scripts/ui/shell-voice-call.{js,css}` |
 | 5 | 联调验收（权限、判停、TTS、扬声器、后台/锁屏、打断、重连） | ✅ Android 主体通过（见第 5 节）；iOS 待 macOS 编译与真机测试 |
@@ -46,22 +46,27 @@
 
 ### 3.1 服务端 / mock 网关
 
-目录 `server/voice-gateway/`（独立 `ws` 依赖，运行时 Node ≥ 20）：
+目录 `server/voice-gateway/`（独立 `ws` 依赖，运行时 Node ≥ 20.12）：
 
 ```
 src/server.js           HTTP /health + WebSocket /ws/voice-chat
 src/session.js          单连接编排：VAD → ASR → LLM → TTS、打断、历史与 30 分钟清理
 src/vad.js              16 kHz s16le 能量 VAD（20 ms 帧、RMS 阈值、静音判停、预录、最短/最长语音）
 src/config.js           环境变量与音频常量
+src/load-env.js         自动加载网关根目录 .env（外部环境变量优先）
 src/providers/mock.js   内置演示台词 / 流式 mock LLM / 24 kHz 提示音 TTS
 src/providers/deepseek-llm.js  DeepSeek（OpenAI 兼容）chat-completions SSE 流
+src/providers/deepseek-audio.js  DeepSeek 官方 ASR（/v1/tools/asr）与 TTS（/v1/tools/tts，24 kHz PCM 流）
 src/providers/openai-audio.js  OpenAI 兼容 ASR（multipart WAV）与 TTS（pcm 流）
+src/providers/audio-shared.js  WAV 头与 TTS 响应流切块公共工具
 src/providers/index.js  provider 选择（mock 永远可兜底）
 test/vad.test.js        VAD 单测
 test/gateway.test.js    WebSocket 全链路 + interrupt 集成测试
+test/deepseek-audio.test.js  DeepSeek ASR/TTS 适配器请求与流式单测
 ```
 
-- 默认 `ASR_PROVIDER=mock / LLM_PROVIDER=mock / TTS_PROVIDER=mock`，无需任何密钥即可跑通全链路（mock TTS 产出可听见的提示音，用于验证播放链路；真实语音需配置 OpenAI 兼容 ASR/TTS 与 DeepSeek key）。
+- 默认 `ASR_PROVIDER=mock / LLM_PROVIDER=mock / TTS_PROVIDER=mock`，无需任何密钥即可跑通全链路（mock TTS 产出可听见的提示音，用于验证播放链路）。
+- 网关会自动读取 `server/voice-gateway/.env`（Node ≥ 20.12）。真实 DeepSeek：填入 `DEEPSEEK_API_KEY`，并设置 `LLM_PROVIDER=deepseek`、`ASR_PROVIDER=deepseek`、`TTS_PROVIDER=deepseek`；ASR/TTS 自动复用 DeepSeek key 与 `DEEPSEEK_BASE_URL`，TTS 默认音色 `stella`（可选 `tide`），ASR 自动识别语种。OpenAI 兼容服务仍用 `openai` provider 单独配置。
 - 半双工：一轮从 `asr_final` 到 `tts_end` 之间丢弃上行 PCM；支持客户端 `interrupt` 中止 LLM/TTS。
 - 协议细节、错误码、重连语义见协议文档。
 
@@ -153,7 +158,7 @@ node scripts/build-android.mjs
 
 - Android：`android:usesCleartextTraffic="true"` + `WebSettings.setMixedContentMode(MIXED_CONTENT_ALWAYS_ALLOW)`，用于从 `https://localhost` 页面连 `ws://` 网关。**生产应改用 `wss://` 并移除这两处。**
 - iOS：ATS 放行见上。
-- 真机默认网关 `ws://127.0.0.1:8787/ws/voice-chat`，配合 `adb reverse tcp:8787 tcp:8787` 使用；也可在通话页修改为局域网/公网 `wss://` 地址（保存在 `localStorage['dsh.voice.gateway.v1']`）。
+- 真机默认网关 `ws://127.0.0.1:8787/ws/voice-chat`，配合 `adb reverse tcp:8787 tcp:8787` 使用；也可在「设置通话」页修改为局域网/公网 `wss://` 地址（保存在 `localStorage['dsh.voice.gateway.v1']`）。
 
 ## 5. 联调步骤与结果（Android 真机）
 
@@ -164,7 +169,7 @@ cd server/voice-gateway
 node --test
 ```
 
-结果：**3/3 通过**（VAD 判停/预录/短噪声忽略；WebSocket 全链路 start → audio → asr_partial/final → llm_delta → tts_audio_chunk → tts_end；interrupt 返回 `tts_end reason=interrupted`）。
+结果：**6/6 通过**（VAD 判停/预录/短噪声忽略；WebSocket 全链路 start → audio → asr_partial/final → llm_delta → tts_audio_chunk → tts_end；interrupt 返回 `tts_end reason=interrupted`；DeepSeek ASR/TTS 适配器的请求体、multipart WAV、24 kHz PCM 分块与错误处理）。
 
 ### 5.2 真机步骤与观察
 
@@ -175,6 +180,7 @@ node --test
 | 入口操作表 | 点「+」→「语音通话」后 `data-view=sheet`，显示三行「语音通话 / 设置通话 / 取消」与模糊遮罩；点「设置通话」→ `setup`，点返回回到 `sheet`；取消或点遮罩空白处关闭（`overlay.hidden=true`）；点「语音通话」→ `call` |
 | 操作表 → 设置通话 → 开始通话（撤销权限后重新授权） | 点「设置通话」可编辑网关并返回；点「语音通话」或设置页的「开始通话」后系统弹出「“DS Demo”请求使用麦克风」，点「使用应用时允许」后通话正常开始；`POST_NOTIFICATIONS` 随后也变为 granted；状态进入 `listening`，`getState()` 返回 `running:true, captureEnabled:true, speaker:true` |
 | 原生采集与自动判停 | 网关持续收到 40 ms PCM 帧（调试日志约 25 帧/秒）；对着电脑播放的语音/测试音，服务端 VAD 输出 `speech-start` / `speech-end`，并完成 `asr_final → llm_delta → tts_audio_chunk → tts_end`；App 字幕显示 mock ASR 文本和流式回复 |
+| DeepSeek 真实服务 | `.env` 自动加载后 `/health` 的 providers 为 `deepseek/deepseek/deepseek`。直接调用：TTS 生成 2.9 秒中文语音（24 kHz PCM），降采样到 16 kHz 后 ASR 还原文本与原文一致；LLM 返回“网关正常”。再通过 WebSocket 注入 TTS 生成的 3.4 秒中文语音（16 kHz PCM，VAD 判停）：网关返回 `asr_final`（文本一致）→ `llm_delta`（完整答复）→ `tts_audio_chunk` 共 299,520 字节 → `tts_end`。App 真机使用默认网关连上真实网关后进入 `listening`，结束后前台服务停止。真实调用产生少量 API 用量 |
 | 半双工时序（合成 PCM 注入经 Capacitor native bridge，仅在测试脚本中） | 观测到 `listening(0ms) → thinking(≈740ms) → speaking(≈990–2664ms) → listening(≈4200ms 播放排空后)`；助手字幕完整；native `playbackDrained{token}` 与 `turnId` 对齐 |
 | TTS 播放 | mock TTS 约 20–29 个 100 ms 块；`speaking` 持续到音频排空才回 `listening`；原生 `AudioTrack` 走通信用途流式播放，不是 `<audio>` |
 | 扬声器切换 | 点击右侧圆钮：`setSpeaker(false)` → `speaker:false`，圆钮 `data-off=true`、aria-label 变为「听筒」；再点恢复白色/扬声器；日志路由在 `bluetooth`（测试机当时连着蓝牙）与 `speaker` 间切换；新 UI 不显示路由/meta 文本，只保留图标状态 |
@@ -194,7 +200,7 @@ node --test
 
 ### 5.3 复现测试的方法
 
-1. 启动网关：`cd server/voice-gateway && node src/server.js`（无密钥用 mock；需要真实模型时设置 `DEEPSEEK_API_KEY` 并令 `LLM_PROVIDER=deepseek`，ASR/TTS 同理配置）。诊断可加 `VAD_DEBUG=1`。
+1. 启动网关：`cd server/voice-gateway && node src/server.js`（自动读取目录下 `.env`，Node ≥ 20.12；无密钥用 mock）。真实 DeepSeek：在 `.env` 中填写 `DEEPSEEK_API_KEY=`，令 `LLM_PROVIDER=deepseek`、`ASR_PROVIDER=deepseek`、`TTS_PROVIDER=deepseek`；ASR/TTS 复用同一个 key，默认音色 `stella`。诊断可加 `VAD_DEBUG=1`。
 2. `adb reverse tcp:8787 tcp:8787`；构建并安装 `node scripts/build-android.mjs` 产出的 APK。
 3. 点输入栏右下角「+」→「语音通话」→ 弹出操作表；首次在「设置通话」填好网关地址后返回，点「语音通话」开始（也可在设置页直接点「开始通话」）→ 允许麦克风 → 对着手机说话，停顿约 0.8 秒自动发送。
 4. 观察界面状态与网关日志；聆听时点左侧圆钮静音，思考/回答时点左侧圆钮打断，右侧圆钮切换扬声器/听筒，中间红色按钮结束。
@@ -208,10 +214,10 @@ node --test
 2. **iOS 后台/锁屏**：请求了 `audio` + `voip` 后台模式并做了 CallKit/AVAudioSession 桥接，但 WKWebView 后台网络/JS 是否持续、VoIP 模式是否满足 App Store，都未验证；生产建议评估 native WebSocket 或仅保留 `audio` + CallKit 的本地通话界面。`voip` 后台模式若无 PushKit 可能被审核拒绝。
 3. **WebView 后台定时器节流**：Android 锁屏时 JS `setTimeout` 被明显节流（实测 CDP 注入循环卡住）。正常语音的采集帧、WebSocket 消息、原生播放完成事件是事件驱动的，不受影响；但**重连退避、450 ms 打断提示、rAF 字幕更新**等依赖定时器/渲染的代码可能延迟。断线重连在锁屏时有延迟甚至要等亮屏（重连逻辑仍会执行）。
 4. **未做自动 barge-in**：半双工，播放时麦克风关闭；需要用户点思考/回答时左侧的打断圆钮。协议已预留 `interrupt`，客户端/服务端处理就绪；自动语音检测打断需要全双工 + 回声消除，未实现。
-5. **真实 ASR/TTS 适配器未在真机验证**，仅实现并做了静态/单元级校验；真实 ASR 只在下发 `asr_final` 时返回结果，没有 partial。真实 TTS 固定 24 kHz PCM（OpenAI `response_format:"pcm"`），其他采样率需要服务端重采样或扩展原生。
+5. **真实 ASR/TTS 验证范围**：DeepSeek 官方 ASR/TTS 已用真实 key 做 API 冒烟和网关全链路验证（TTS 生成的 3.4 秒中文语音注入网关 → VAD → ASR → LLM → TTS；App 真机连接真实网关进入 `listening`），但尚未做真人对着手机说话的长时通话测试；OpenAI 兼容 audio provider 也仍未用真实服务验证。真实 ASR 只在完整音频后返回 `asr_final`，没有 partial；DeepSeek/OpenAI 兼容真实 TTS 都是 24 kHz PCM，其他采样率需要服务端重采样或扩展原生。
 6. **TTS 延迟**：LLM 全文生成完才开始合成（句级流式 TTS 未做），mock 可接受，生产体验会偏慢。
 7. **安全**：MVP 无鉴权、无 TLS 终止、无速率限制；Android 开发构建开启 cleartext + WebView mixed-content，iOS ATS 放行。生产必须改 `wss://`、加 token 校验、收敛 ATS/cleartext。
-8. **服务端会话仅在内存**：服务端重启/30 分钟过期后重连不保留上下文；mock TTS 是提示音而非真实语音；mock ASR 是固定演示台词（不识别真实说话内容）；真实 STT 需接 `ASR_PROVIDER=openai` 或扩展其他适配器。
+8. **服务端会话仅在内存**：服务端重启/30 分钟过期后重连不保留上下文；mock TTS 是提示音而非真实语音；mock ASR 是固定演示台词（不识别真实说话内容）。真实 STT 可接 DeepSeek 官方 `ASR_PROVIDER=deepseek` 或 OpenAI 兼容 `ASR_PROVIDER=openai`。
 9. **Android 蓝牙路由**：测试机连接蓝牙时，初始 `setCommunicationDevice(speaker)` 时序可能短暂仍走蓝牙，已加 400 ms 重应用 + 路由变更回调；极端厂商 ROM 行为仍需验证。`VOICE_RECOGNITION` 在部分机型可能与系统通话音质/通路不同，当前以 ASR 可用性优先。
 10. **Android 后台被厂商杀进程**：依赖麦克风 FGS + partial wake lock，但未处理电池优化白名单/自启动；vivo 等 ROM 在极端省电下仍可能终止。
 11. **iOS 麦克风权限文案与本地网络提示**已配置；首启引导与设置页没有语音通话开关，入口只在输入栏「+」附件面板里（未请求新增设置项）。

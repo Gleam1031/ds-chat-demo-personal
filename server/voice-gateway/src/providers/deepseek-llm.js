@@ -1,5 +1,6 @@
 /** DeepSeek / OpenAI 兼容 chat-completions 流式适配器。 */
 export async function* deepseekLlm(messages, { config, signal } = {}) {
+  if (!config.llm.apiKey) throw new Error('DeepSeek LLM 需要 DEEPSEEK_API_KEY')
   const url = `${config.llm.baseUrl}/chat/completions`
   const response = await fetch(url, {
     method: 'POST',
