@@ -93,6 +93,10 @@ wss.on('connection', (ws) => {
       session.onInterrupt()
       return
     }
+    if (msg.type === 'set_voice') {
+      session.onVoice(msg)
+      return
+    }
     if (msg.type === 'end') {
       session.onEnd()
       ws.close(1000, 'ended')

@@ -32,7 +32,8 @@
 
 | `type` | 方向 | 字段 | 说明 |
 |---|---|---|---|
-| `start` | C→S | `sessionId`（可选，客户端生成）, `audioFormat`（`pcm_s16le`）, `sampleRate`（16000）, `channels`（1） | 每个 WebSocket 连接的第一条消息 |
+| `start` | C→S | `sessionId`（可选，客户端生成）, `audioFormat`（`pcm_s16le`）, `sampleRate`（16000）, `channels`（1）, `voice`（可选，`stella` / `tide`） | 每个 WebSocket 连接的第一条消息；`voice` 取自 App 自动朗读设置，只有 DeepSeek TTS 使用，忽略其他值并回退到网关 `TTS_VOICE` |
+| `set_voice` | C→S | `voice`（`stella` / `tide`） | 通话中切换自动朗读音色时发送；网关下一轮 TTS 生效（不支持时忽略） |
 | `audio_chunk` | C→S | `seq`（可选，递增整数）, `pcm`（base64） | 一帧上行 PCM；服务端在 `thinking/speaking` 期间丢弃 |
 | `interrupt` | C→S | —（可带 `turnId`，当前忽略） | 手动打断：中止当前 LLM/TTS，清空服务端 VAD；客户端同时停止原生播放并回到聆听 |
 | `end` | C→S | — | 结束通话；服务端回 `end` 后关闭连接 |
@@ -41,7 +42,7 @@
 
 | `type` | 方向 | 字段 | 说明 |
 |---|---|---|---|
-| `start` | S→C | `sessionId`, `audioFormat`, `sampleRate`, `channels`, `ttsSampleRate`, `ttsFormat`, `ttsChannels`, `providers{asr,llm,tts}` | 对 `start` 的确认；客户端收到后才视为连接就绪 |
+| `start` | S→C | `sessionId`, `audioFormat`, `sampleRate`, `channels`, `ttsSampleRate`, `ttsFormat`, `ttsChannels`, `ttsVoice`, `providers{asr,llm,tts}` | 对 `start` 的确认；`ttsVoice` 是本次连接实际使用的音色（DeepSeek 为 `stella`/`tide`，其他 provider 为其默认值）；客户端收到后才视为连接就绪 |
 | `asr_partial` | S→C | `turnId`（当前为 `pending-<sessionId>`）, `text` | 聆听中的实时字幕；当前仅 mock ASR 产生；`text` 为空表示清空未完成字幕（短噪声被 VAD 丢弃） |
 | `asr_final` | S→C | `turnId`, `text` | 服务端 VAD 判停且 ASR 完成。客户端进入 `thinking`、关闭采集、开始新一轮字幕 |
 | `llm_delta` | S→C | `turnId`, `delta` | LLM 增量文本，累积为助手字幕 |
@@ -101,13 +102,14 @@ connecting ── WS start ack + native.start ──▶ listening
 
 ```json
 // C→S
-{"type":"start","sessionId":"8a07abfcef9664ef24fddf1d","audioFormat":"pcm_s16le","sampleRate":16000,"channels":1}
+{"type":"start","sessionId":"8a07abfcef9664ef24fddf1d","audioFormat":"pcm_s16le","sampleRate":16000,"channels":1,"voice":"stella"}
+{"type":"set_voice","voice":"tide"}
 {"type":"audio_chunk","seq":12,"pcm":"<base64 1280 bytes>"}
 {"type":"interrupt"}
 {"type":"end"}
 
 // S→C
-{"type":"start","sessionId":"8a07abfcef9664ef24fddf1d","audioFormat":"pcm_s16le","sampleRate":16000,"channels":1,"ttsSampleRate":24000,"ttsFormat":"pcm_s16le","ttsChannels":1,"providers":{"asr":"mock","llm":"mock","tts":"mock"}}
+{"type":"start","sessionId":"8a07abfcef9664ef24fddf1d","audioFormat":"pcm_s16le","sampleRate":16000,"channels":1,"ttsSampleRate":24000,"ttsFormat":"pcm_s16le","ttsChannels":1,"ttsVoice":"stella","providers":{"asr":"deepseek","llm":"deepseek","tts":"deepseek"}}
 {"type":"asr_partial","turnId":"pending-8a07abfcef9664ef24fddf1d","text":"你好，请用一句"}
 {"type":"asr_final","turnId":"8a07abfcef9664ef24fddf1d:1","text":"你好，请用一句话介绍一下你自己。"}
 {"type":"llm_delta","turnId":"8a07abfcef9664ef24fddf1d:1","delta":"你好，"}
@@ -119,7 +121,7 @@ connecting ── WS start ack + native.start ──▶ listening
 
 ## 6. 重连语义
 
-- 连接意外关闭时客户端：进入 `reconnecting` → 关闭采集与播放 → 500/1000/2000/4000/8000 ms 退避重连（最多 6 次）→ 用同一 `sessionId` 发送 `start`。
+- 连接意外关闭时客户端：进入 `reconnecting` → 关闭采集与播放 → 500/1000/2000/4000/8000 ms 退避重连（最多 6 次）→ 用同一 `sessionId` 发送 `start`（并带上当前自动朗读音色 `voice`）。
 - 成功重连后服务端保留最近对话历史；当前未完成的一轮不保留（客户端丢弃当前轮的部分字幕）并回到 `listening`。
 - 内存历史 30 分钟过期；服务端重启后丢失。
 - 限制：锁屏时 Android WebView 的 `setTimeout` 会被节流，重连退避和 UI 定时器可能延迟；WebSocket 与原生事件本身是事件驱动的，正常通话收发不受影响（见已知限制）。
@@ -175,17 +177,18 @@ Web 层通过 `window.Capacitor.Plugins.VoiceCall` 调用；Android 在 `MainAct
 
 ## 8. 服务端配置与适配器
 
-默认 `mock/mock/mock` 无需任何密钥即可跑通全链路：服务端 VAD → mock ASR（内置演示文本）→ mock LLM（按句流式输出）→ mock TTS（24 kHz 提示音）。
+默认 `mock/mock/mock` 无需任何密钥即可跑通全链路：服务端 VAD → mock ASR（内置演示文本）→ mock LLM（按句流式输出）→ mock TTS（24 kHz 提示音）。网关自动读取 `server/voice-gateway/.env`（Node ≥ 20.12；外部环境变量优先）。
 
 | 环境变量 | 默认 | 说明 |
 |---|---|---|
 | `PORT` | `8787` | 监听端口 |
 | `LLM_PROVIDER` | 有 `DEEPSEEK_API_KEY` 时 `deepseek`，否则 `mock` | `deepseek` 使用 `{DEEPSEEK_BASE_URL}/chat/completions` 流式接口（OpenAI 兼容） |
-| `DEEPSEEK_API_KEY` / `DEEPSEEK_BASE_URL` / `DEEPSEEK_MODEL` | — / `https://api.deepseek.com` / `deepseek-chat` | LLM 配置 |
-| `ASR_PROVIDER` | `mock` | `openai` 使用 `POST {ASR_BASE_URL}/audio/transcriptions`（multipart WAV，16 kHz） |
-| `ASR_API_KEY` / `ASR_BASE_URL` / `ASR_MODEL` / `ASR_LANGUAGE` | — / OpenAI / `whisper-1` / `zh` | 真实 ASR 配置；当前真实 ASR 只在判停后返回 `asr_final`，不产生 partial |
-| `TTS_PROVIDER` | `mock` | `openai` 使用 `POST {TTS_BASE_URL}/audio/speech`（`response_format:"pcm"`，24 kHz） |
-| `TTS_API_KEY` / `TTS_BASE_URL` / `TTS_MODEL` / `TTS_VOICE` | — / OpenAI / `gpt-4o-mini-tts` / `alloy` | 真实 TTS 配置 |
+| `DEEPSEEK_API_KEY` / `DEEPSEEK_BASE_URL` / `DEEPSEEK_MODEL` | — / `https://api.deepseek.com` / `deepseek-chat` | DeepSeek LLM；`ASR_PROVIDER=deepseek` / `TTS_PROVIDER=deepseek` 时也复用该 key 与 base URL |
+| `ASR_PROVIDER` | `mock` | `deepseek` 使用官方 `POST {DEEPSEEK_BASE_URL}/v1/tools/asr`（multipart WAV）；`openai` 使用 `POST {ASR_BASE_URL}/audio/transcriptions` |
+| `ASR_API_KEY` / `ASR_BASE_URL` / `ASR_MODEL` / `ASR_LANGUAGE` | — / OpenAI / `whisper-1` / `zh` | 只用于 `openai` 兼容服务；DeepSeek ASR 自动复用 `DEEPSEEK_API_KEY`/`DEEPSEEK_BASE_URL`。真实 ASR 只在判停后返回 `asr_final`，不产生 partial |
+| `TTS_PROVIDER` | `mock` | `deepseek` 使用官方 `POST {DEEPSEEK_BASE_URL}/v1/tools/tts`（24 kHz PCM）；`openai` 使用 `POST {TTS_BASE_URL}/audio/speech`（`response_format:"pcm"`） |
+| `TTS_API_KEY` / `TTS_BASE_URL` / `TTS_MODEL` | — / OpenAI / `gpt-4o-mini-tts` | 只用于 `openai` 兼容服务；DeepSeek TTS 自动复用 `DEEPSEEK_API_KEY`/`DEEPSEEK_BASE_URL` |
+| `TTS_VOICE` | `tide`（deepseek）/ `alloy`（openai） | 网关回退音色；App 的 `start.voice`（自动朗读设置）优先，通话中可由 `set_voice` 切换。DeepSeek 只接受 `stella` / `tide` |
 | `VAD_THRESHOLD` / `VAD_SILENCE_MS` / `VAD_MIN_SPEECH_MS` / `VAD_MAX_SPEECH_MS` / `VAD_PREROLL_MS` | `0.018` / `800` / `250` / `15000` / `300` | 服务端 VAD 参数 |
 | `MOCK_ASR_TEXT` | 空 | 覆盖 mock ASR 文本（联调固定台词） |
 | `VAD_DEBUG` | 未设置 | 设为 `1` 时每秒打印收到的 RMS/帧数（仅调试） |

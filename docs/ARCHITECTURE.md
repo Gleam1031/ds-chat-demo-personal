@@ -95,7 +95,7 @@ rspack build (chat-demo) → dist/ → 拷到 deepseek-shell/dist
 | | `chat-demo:thinking` / `search` | 深度思考、智能搜索开关 |
 | | `chat-demo:thinking-level` | 思考强度挡位 0–4（默认 2） |
 | | `chat-demo:system-prompt` | 自定义系统提示词（空则用内置） |
-| | `chat-demo:tts-voice` / `auto-read` | 朗读音色、自动朗读开关 |
+| | `chat-demo:tts-voice` / `auto-read` | 朗读音色（自动朗读与语音通话共用）、自动朗读开关 |
 | | `chat-demo:content-guard` | 内容审核档位 `standard` / `strict`（v1.0.7） |
 | | `chat-demo:glass` | 透明聊天框 + 玻璃不透明度 |
 | | `chat-demo:sider-collapsed` | 侧栏折叠 |

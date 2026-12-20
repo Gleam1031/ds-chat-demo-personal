@@ -195,6 +195,7 @@ chat-demo 用 `blob:` URL 打开附件，而 Capacitor 的 WebView 既不能把 
 - 开启后，**每次回复正常结束**会调用一次 TTS 朗读该轮回答（中断/报错不读），音色用设置里的「朗读音色」；
 - 开关状态存 `chat-demo:auto-read`，默认关闭；壳层按钮通过 `dsh:auto-read` 事件通知应用，应用侧在 `settings.ts` 监听；
 - **默认音色改为「暗潮（男声）」**（未设置过的用户；显式选过海星的保留），下拉列表按「上男下女」排列：暗潮 → 海星。
+- **语音通话跟随这里的「朗读音色」**：开始/重连通话时发送当前设置，通话中切换设置会实时同步（`set_voice`，下一轮 TTS 生效）；不再由网关固定一个音色。网关的 `TTS_VOICE` 只作为没有传音色时的回退。
 
 **⑨ 毛玻璃：聊天输入框与用户气泡（「UI 美化 → 透明聊天框」）**
 
@@ -229,7 +230,7 @@ node src/server.js        # ws://0.0.0.0:8787/ws/voice-chat；自动读取 .env�
 ```
 
 - Android 真机先做 `adb reverse tcp:8787 tcp:8787`，App 内默认网关地址即 `ws://127.0.0.1:8787/ws/voice-chat`；也可以填 `wss://` 地址。当前为开发阶段放开了 clear-text/mixed-content，生产必须改 `wss://` 并移除放行配置。
-- 网关会自动加载 `server/voice-gateway/.env`（Node ≥ 20.12）。真实 DeepSeek 配置：填入 `DEEPSEEK_API_KEY`，并把 `LLM_PROVIDER` / `ASR_PROVIDER` / `TTS_PROVIDER` 都设为 `deepseek`（ASR/TTS 与 LLM 复用同一个 key，TTS 音色默认 `tide`，可选 `stella`）；也可改用 `openai` provider 接 OpenAI 兼容语音服务。模板见 `server/voice-gateway/.env.example`。
+- 网关会自动加载 `server/voice-gateway/.env`（Node ≥ 20.12）。真实 DeepSeek 配置：填入 `DEEPSEEK_API_KEY`，并把 `LLM_PROVIDER` / `ASR_PROVIDER` / `TTS_PROVIDER` 都设为 `deepseek`（ASR/TTS 与 LLM 复用同一个 key；音色跟随 App 设置里的「朗读音色」，网关 `TTS_VOICE` 仅作未传音色时的回退，默认 `tide`）；也可改用 `openai` provider 接 OpenAI 兼容语音服务。模板见 `server/voice-gateway/.env.example`。
 
 ## 填入 API Key
 

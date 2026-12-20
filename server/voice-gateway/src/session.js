@@ -6,6 +6,8 @@ const SYSTEM_PROMPT =
   '你是一个中文语音助手。回答要口语化、简洁，适合直接朗读；不要使用 Markdown 标记、列表编号或代码块。'
 
 const MAX_HISTORY = 24 // 12 轮对话
+const TTS_VOICES = new Set(['stella', 'tide'])
+const normalizeVoice = (value) => (typeof value === 'string' && TTS_VOICES.has(value) ? value : null)
 
 /**
  * 一条 WebSocket 连接对应一个 VoiceSession；同一 sessionId 重连时复用历史。
@@ -16,6 +18,7 @@ export class VoiceSession {
     this.ws = ws
     this.providers = providers
     this.config = config
+    this.voice = config.tts.voice
     this.histories = histories
     this.log = log || (() => {})
     this.sessionId = sessionId || randomUUID()
@@ -55,6 +58,10 @@ export class VoiceSession {
       this.sessionId = msg.sessionId
       this.history = this.getHistory()
     }
+    if (this.config.tts.provider === 'deepseek') {
+      const voice = normalizeVoice(msg.voice)
+      if (voice) this.voice = voice
+    }
     this.send({
       type: 'start',
       sessionId: this.sessionId,
@@ -64,13 +71,23 @@ export class VoiceSession {
       ttsSampleRate: 24000,
       ttsFormat: 'pcm_s16le',
       ttsChannels: 1,
+      ttsVoice: this.voice,
       providers: {
         asr: this.config.asr.provider,
         llm: this.config.llm.provider,
         tts: this.config.tts.provider,
       },
     })
-    this.log(`start session=${this.sessionId} providers=${this.config.asr.provider}/${this.config.llm.provider}/${this.config.tts.provider}`)
+    this.log(`start session=${this.sessionId} providers=${this.config.asr.provider}/${this.config.llm.provider}/${this.config.tts.provider} voice=${this.voice}`)
+  }
+
+  /** 通话中跟随自动朗读设置切换音色；下一轮 TTS 生效。 */
+  onVoice(msg) {
+    if (this.config.tts.provider !== 'deepseek') return
+    const voice = normalizeVoice(msg.voice)
+    if (!voice || voice === this.voice) return
+    this.voice = voice
+    this.log(`voice=${voice}`)
   }
 
   onAudio(msg) {
@@ -180,7 +197,7 @@ export class VoiceSession {
       }
 
       let seq = 0
-      for await (const chunk of this.providers.tts(reply, { signal })) {
+      for await (const chunk of this.providers.tts(reply, { signal, voice: this.voice })) {
         if (signal.aborted) return
         if (!chunk || chunk.length === 0) continue
         const aligned = chunk.subarray(0, chunk.length - (chunk.length % 2))

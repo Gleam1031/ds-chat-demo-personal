@@ -74,7 +74,8 @@ test('DeepSeek TTS posts voice/format and streams 24 kHz PCM in 100 ms chunks', 
     async (baseUrl) => {
       const chunks = []
       for await (const chunk of deepseekTts('你好，我是 DeepSeek。', {
-        config: { tts: { apiKey: 'test-key', baseUrl, voice: 'tide' } },
+        config: { tts: { apiKey: 'test-key', baseUrl, voice: 'stella' } },
+        voice: 'tide',
       })) {
         chunks.push(chunk)
       }

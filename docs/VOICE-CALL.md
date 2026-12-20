@@ -66,7 +66,7 @@ test/deepseek-audio.test.js  DeepSeek ASR/TTS 适配器请求与流式单测
 ```
 
 - 默认 `ASR_PROVIDER=mock / LLM_PROVIDER=mock / TTS_PROVIDER=mock`，无需任何密钥即可跑通全链路（mock TTS 产出可听见的提示音，用于验证播放链路）。
-- 网关会自动读取 `server/voice-gateway/.env`（Node ≥ 20.12）。真实 DeepSeek：填入 `DEEPSEEK_API_KEY`，并设置 `LLM_PROVIDER=deepseek`、`ASR_PROVIDER=deepseek`、`TTS_PROVIDER=deepseek`；ASR/TTS 自动复用 DeepSeek key 与 `DEEPSEEK_BASE_URL`，TTS 默认音色 `tide`（可选 `stella`），ASR 自动识别语种。OpenAI 兼容服务仍用 `openai` provider 单独配置。
+- 网关会自动读取 `server/voice-gateway/.env`（Node ≥ 20.12）。真实 DeepSeek：填入 `DEEPSEEK_API_KEY`，并设置 `LLM_PROVIDER=deepseek`、`ASR_PROVIDER=deepseek`、`TTS_PROVIDER=deepseek`；ASR/TTS 自动复用 DeepSeek key 与 `DEEPSEEK_BASE_URL`，ASR 自动识别语种。TTS 音色由 App 的自动朗读设置传入（`stella` / `tide`）；网关 `TTS_VOICE` 只作为未传音色时的回退，默认 `tide`。OpenAI 兼容服务仍用 `openai` provider 单独配置。
 - 半双工：一轮从 `asr_final` 到 `tts_end` 之间丢弃上行 PCM；支持客户端 `interrupt` 中止 LLM/TTS。
 - 协议细节、错误码、重连语义见协议文档。
 
@@ -107,6 +107,7 @@ test/deepseek-audio.test.js  DeepSeek ASR/TTS 适配器请求与流式单测
   - 通话页（参考微信）：深绿色柔焦背景，上方白色圆角头像块 + “DeepSeek”，中间轻量字幕（只展示当前一轮，不再使用常驻卡片），下方「••• 正在聆听 / 正在思考 / 正在回答」状态，底部三个大圆钮：左（聆听时切换静音；思考/回答时变为打断）、中（红色挂断）、右（扬声器/听筒切换）。通话页没有顶栏。
   - 状态机：`idle / connecting / listening / thinking / speaking / interrupted / reconnecting`；半双工在 `asr_final` 关闭采集、`tts_end` + 原生 `playbackDrained` 后恢复；思考/回答时左侧圆钮变为方块图标（`aria-label=打断`），点击发送 `interrupt`、原生 `stopPlayback`、进入 450 ms `interrupted` 后回 `listening`。
   - WebSocket：连接/重连（最多 6 次，500 ms 起指数退避）、`start` 握手、PCM 上行、下行 TTS 推送原生有序队列、`turnId`/`token` 对齐、错误提示、原生事件绑定。
+  - 音色跟随：每次连接/重连的 `start` 携带 `voice = localStorage['chat-demo:tts-voice']`（`stella` / `tide`，缺省 `tide`，与 chat-demo 的自动朗读设置共用）；通话中每 700 ms 检查一次设置，变化时发送 `set_voice`，网关下一轮 TTS 生效。挂断后停止检查。
   - 字幕用 DOM `textContent` 写入（不拼 HTML），流式文本用 rAF 合并更新。
 - `scripts/ui/shell-voice-call.css`：入口操作表（含滑入动画）、设置页、通话页（背景/头像/三点状态/三个圆钮）、当前一轮字幕、安全区适配、低高度屏幕与 `prefers-reduced-motion` 适配。
 - `scripts/apply-shell-ui.mjs`：把 `shell-voice-call.{css,js}` 加入注入清单（因此每次 `dist` 重建后都会自动注入，不手改 dist）。
@@ -169,7 +170,7 @@ cd server/voice-gateway
 node --test
 ```
 
-结果：**6/6 通过**（VAD 判停/预录/短噪声忽略；WebSocket 全链路 start → audio → asr_partial/final → llm_delta → tts_audio_chunk → tts_end；interrupt 返回 `tts_end reason=interrupted`；DeepSeek ASR/TTS 适配器的请求体、multipart WAV、24 kHz PCM 分块与错误处理）。
+结果：**8/8 通过**（VAD 判停/预录/短噪声忽略；WebSocket 全链路 start → audio → asr_partial/final → llm_delta → tts_audio_chunk → tts_end；interrupt 返回 `tts_end reason=interrupted`；DeepSeek ASR/TTS 适配器的请求体、multipart WAV、24 kHz PCM 分块与错误处理；DeepSeek TTS 语音参数的 `start`/`set_voice` 切换与非法值回退）。
 
 ### 5.2 真机步骤与观察
 
@@ -181,6 +182,7 @@ node --test
 | 操作表 → 设置通话 → 开始通话（撤销权限后重新授权） | 点「设置通话」可编辑网关并返回；点「语音通话」或设置页的「开始通话」后系统弹出「“DS Demo”请求使用麦克风」，点「使用应用时允许」后通话正常开始；`POST_NOTIFICATIONS` 随后也变为 granted；状态进入 `listening`，`getState()` 返回 `running:true, captureEnabled:true, speaker:true` |
 | 原生采集与自动判停 | 网关持续收到 40 ms PCM 帧（调试日志约 25 帧/秒）；对着电脑播放的语音/测试音，服务端 VAD 输出 `speech-start` / `speech-end`，并完成 `asr_final → llm_delta → tts_audio_chunk → tts_end`；App 字幕显示 mock ASR 文本和流式回复 |
 | DeepSeek 真实服务 | `.env` 自动加载后 `/health` 的 providers 为 `deepseek/deepseek/deepseek`。直接调用：TTS 生成 2.9 秒中文语音（24 kHz PCM），降采样到 16 kHz 后 ASR 还原文本与原文一致；LLM 返回“网关正常”。再通过 WebSocket 注入 TTS 生成的 3.4 秒中文语音（16 kHz PCM，VAD 判停）：网关返回 `asr_final`（文本一致）→ `llm_delta`（完整答复）→ `tts_audio_chunk` 共 299,520 字节 → `tts_end`。App 真机使用默认网关连上真实网关后进入 `listening`，结束后前台服务停止。真实调用产生少量 API 用量 |
+| 音色跟随自动朗读设置 | 将 App 的 `chat-demo:tts-voice` 设为 `stella` 后发起通话，网关日志显示 `start ... voice=stella`；通话中改为 `tide`，约 1 秒后网关日志出现 `voice=tide`；挂断后连接关闭。单元测试覆盖 `start.voice`、`set_voice` 对 DeepSeek TTS 的传递以及非法音色回退 |
 | 半双工时序（合成 PCM 注入经 Capacitor native bridge，仅在测试脚本中） | 观测到 `listening(0ms) → thinking(≈740ms) → speaking(≈990–2664ms) → listening(≈4200ms 播放排空后)`；助手字幕完整；native `playbackDrained{token}` 与 `turnId` 对齐 |
 | TTS 播放 | mock TTS 约 20–29 个 100 ms 块；`speaking` 持续到音频排空才回 `listening`；原生 `AudioTrack` 走通信用途流式播放，不是 `<audio>` |
 | 扬声器切换 | 点击右侧圆钮：`setSpeaker(false)` → `speaker:false`，圆钮 `data-off=true`、aria-label 变为「听筒」；再点恢复白色/扬声器；日志路由在 `bluetooth`（测试机当时连着蓝牙）与 `speaker` 间切换；新 UI 不显示路由/meta 文本，只保留图标状态 |
@@ -200,7 +202,7 @@ node --test
 
 ### 5.3 复现测试的方法
 
-1. 启动网关：`cd server/voice-gateway && node src/server.js`（自动读取目录下 `.env`，Node ≥ 20.12；无密钥用 mock）。真实 DeepSeek：在 `.env` 中填写 `DEEPSEEK_API_KEY=`，令 `LLM_PROVIDER=deepseek`、`ASR_PROVIDER=deepseek`、`TTS_PROVIDER=deepseek`；ASR/TTS 复用同一个 key，默认音色 `tide`。诊断可加 `VAD_DEBUG=1`。
+1. 启动网关：`cd server/voice-gateway && node src/server.js`（自动读取目录下 `.env`，Node ≥ 20.12；无密钥用 mock）。真实 DeepSeek：在 `.env` 中填写 `DEEPSEEK_API_KEY=`，令 `LLM_PROVIDER=deepseek`、`ASR_PROVIDER=deepseek`、`TTS_PROVIDER=deepseek`；ASR/TTS 复用同一个 key。TTS 音色由 App 的自动朗读设置传入，`TTS_VOICE` 只是回退默认（`tide`）。诊断可加 `VAD_DEBUG=1`。
 2. `adb reverse tcp:8787 tcp:8787`；构建并安装 `node scripts/build-android.mjs` 产出的 APK。
 3. 点输入栏右下角「+」→「语音通话」→ 弹出操作表；首次在「设置通话」填好网关地址后返回，点「语音通话」开始（也可在设置页直接点「开始通话」）→ 允许麦克风 → 对着手机说话，停顿约 0.8 秒自动发送。
 4. 观察界面状态与网关日志；聆听时点左侧圆钮静音，思考/回答时点左侧圆钮打断，右侧圆钮切换扬声器/听筒，中间红色按钮结束。

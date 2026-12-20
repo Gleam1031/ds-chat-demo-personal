@@ -15,6 +15,15 @@
   const STORE_KEY = 'dsh.voice.gateway.v1';
   const DEFAULT_GATEWAY = 'ws://127.0.0.1:8787/ws/voice-chat';
   const MAX_RECONNECT_ATTEMPTS = 6;
+  // 与 chat-demo 自动朗读设置共用同一个值：stella（海星）/ tide（暗潮）。
+  const TTS_VOICE_KEY = 'chat-demo:tts-voice';
+  const readTtsVoice = () => {
+    try {
+      return localStorage.getItem(TTS_VOICE_KEY) === 'stella' ? 'stella' : 'tide';
+    } catch {
+      return 'tide';
+    }
+  };
   const STATE_TEXT = {
     idle: '准备就绪',
     connecting: '正在连接',
@@ -68,6 +77,8 @@
 
   let ui = null;
   let rafPending = false;
+  let announcedVoice = null;
+  let voiceFollowTimer = null;
 
   // ---------------------------------------------------------------------------
   // 基础工具
@@ -83,6 +94,25 @@
       }
     }
     return false;
+  };
+
+  const startVoiceFollow = () => {
+    if (voiceFollowTimer) return;
+    // 设置页的自动朗读音色写入 localStorage；通话期间在下一轮朗读前同步到网关。
+    voiceFollowTimer = window.setInterval(() => {
+      if (!S.callActive || !S.wsReady) return;
+      const voice = readTtsVoice();
+      if (voice === announcedVoice) return;
+      if (sendControl({ type: 'set_voice', voice })) announcedVoice = voice;
+    }, 700);
+  };
+
+  const stopVoiceFollow = () => {
+    if (voiceFollowTimer) {
+      window.clearInterval(voiceFollowTimer);
+      voiceFollowTimer = null;
+    }
+    announcedVoice = null;
   };
 
   const getPlugin = () => window.Capacitor?.Plugins?.VoiceCall || null;
@@ -196,6 +226,8 @@
       ws.onopen = () => {
         if (S.ws !== ws) return;
         try {
+          const voice = readTtsVoice();
+          announcedVoice = voice;
           ws.send(
             JSON.stringify({
               type: 'start',
@@ -203,6 +235,7 @@
               audioFormat: 'pcm_s16le',
               sampleRate: 16000,
               channels: 1,
+              voice,
             })
           );
         } catch (error) {
@@ -541,6 +574,8 @@
     if (S.startBusy) return;
     const epoch = ++S.epoch;
     S.startBusy = true;
+    stopVoiceFollow();
+    startVoiceFollow();
     S.manualClose = false;
     S.callActive = false;
     S.view = 'call';
@@ -617,6 +652,7 @@
       render();
     } catch (error) {
       if (epoch !== S.epoch) return;
+      stopVoiceFollow();
       S.startBusy = false;
       S.callActive = false;
       S.state = 'idle';
@@ -637,6 +673,7 @@
   }
 
   async function finishCall({ closeOverlay = true, error = '' } = {}) {
+    stopVoiceFollow();
     S.epoch += 1;
     S.manualClose = true;
     S.callActive = false;

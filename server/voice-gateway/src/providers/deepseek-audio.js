@@ -24,7 +24,7 @@ export async function deepseekAsr(pcm, { config, signal } = {}) {
   return (data.text || '').trim()
 }
 
-export async function* deepseekTts(text, { config, signal } = {}) {
+export async function* deepseekTts(text, { config, signal, voice } = {}) {
   if (!config.tts.apiKey) throw new Error('DeepSeek TTS 需要 DEEPSEEK_API_KEY（或 TTS_API_KEY）')
   const response = await fetch(`${toolsBase(config.tts.baseUrl)}/tts`, {
     method: 'POST',
@@ -34,7 +34,7 @@ export async function* deepseekTts(text, { config, signal } = {}) {
     },
     body: JSON.stringify({
       text,
-      voice_id: config.tts.voice || 'tide',
+      voice_id: voice || config.tts.voice || 'tide',
       format: 'pcm',
       filter_markdown: true,
     }),
