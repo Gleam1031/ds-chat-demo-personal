@@ -128,30 +128,33 @@ rspack build (chat-demo) → dist/ → 拷到 deepseek-shell/dist
   - 长按 ≥ 450ms 抬起（`LONG_PRESS_MS`）、按下后移动超过 10px（拖选/滚动）、`pointercancel`、`contextmenu`（长按复制/全选菜单）、按下时已有文字选区；
   - 点击链接、按钮（代码块复制、mermaid 切换）、输入框、搜索行等交互元素（`INTERACTIVE_SELECTOR`；搜索行与「查看全部」自身 `stopPropagation`）。
 
-### 2.6 语音通话（新增，未发版）
+### 2.6 语音通话（Android 已内嵌原生引擎，v1.0.9）
 
-半双工语音通话链路：**原生采集 → Web 层状态机/WebSocket → 服务端 VAD + ASR → DeepSeek LLM → TTS → 原生播放**。
+Android 默认链路（本机直连，不依赖电脑）：**原生采集 → 原生 VAD → DeepSeek 官方 ASR → 流式 LLM → 流式 TTS → 原生 AudioTrack 播放**，状态/字幕再同步给 Web UI。
 
 ```
-壳层注入 scripts/ui/shell-voice-call.{js,css}
-  · 输入栏「+」附件面板入口（dsh:voice:open）+ 全屏通话 UI + 字幕
-  · 状态机 idle/connecting/listening/thinking/speaking/interrupted/reconnecting
-  · WebSocket /ws/voice-chat 信令 + PCM 转发 + 断线重连
-        │  (window.Capacitor.Plugins.VoiceCall)
+Android App（默认本机直连）
+  VoiceCallPlugin + VoiceAudioEngine + VoiceCallService（麦克风 FGS）
+        │ byte[] 采集帧 / AudioTrack
         ▼
-Android: VoiceCallPlugin + VoiceAudioEngine + VoiceCallService（麦克风 FGS）
-iOS:     VoiceCallPlugin.swift + VoiceAudioEngine.swift（AVAudioEngine + CallKit）
-        │
+  NativeVoiceSession（原生线程 + Handler，完全脱离 WebView 定时器）
+    ├─ VoiceVad（Java：20ms 帧 RMS / 预录 / 静音判停）
+    ├─ DeepSeekClient（HTTPS：/v1/tools/asr → /chat/completions SSE → /v1/tools/tts pcm）
+    └─ 当前轮字幕 + 最近 24 条消息上下文（仅内存，挂断释放）
+        │ 只上报 callState / caption / callError（+ 低频 routeChange）
         ▼
-server/voice-gateway（Node + ws）
-  · 服务端能量 VAD 判停；半双工（thinking/speaking 期间丢弃上行）
-  · mock ASR/LLM/TTS 默认；可切 DeepSeek 官方 LLM + ASR + TTS（复用 DEEPSEEK_API_KEY）或 OpenAI 兼容 ASR/TTS
+Web 层 shell-voice-call.js：通话 UI、静音/扬声器/打断按钮、音色跟随；不参与采集/播放编排
+  · API key 从 App 设置读取后传给原生，仅会话内存；voice 取自动朗读设置（stella/tide）
+  · 无 key 或调试开关时原生 mock 兜底；getEmbeddedSnapshot() 用于锁屏/WebView 重载后同步
+
+外部网关调试模式（可选，保留）：Web 状态机/WebSocket → server/voice-gateway（Node+ws）
+  · 服务端 VAD + mock/DeepSeek/OpenAI 兼容 providers；iOS 目前仍走此模式
 ```
 
-- 点输入栏右下角「+」展开微信式四宫格附件面板（拍摄 / 相册 / 语音通话 / 文件）；卡片内图标 20px + 标签，按参考图取色（浅色 `#ffffff/#f5f5f5/#000`，深色 `#0f0f0f/#3c3c3c/#f2f2f2`），展开/收起用 260ms `transform`/`opacity` 动画（面板固定贴底，输入栏同步 translateY 上移，不逐帧改布局）。选择「语音通话」后派发 `dsh:voice:open`，壳层弹出微信式底部操作表（语音通话 / 设置通话 / 取消）；通话页参考微信为头像块 + 名称、三点状态 + 当前一轮字幕、麦克风/挂断/扬声器三个大圆钮（思考/回答时左侧变打断）。相册通过 `accept="image/*" multiple` 的隐藏 input 复用现有附件上传链路。
-- 上行 16 kHz mono s16le，40 ms/帧 base64；下行 24 kHz mono s16le。
-- `asr_final` 后客户端立即关闭原生采集；`tts_end` 后等原生 `playbackDrained{token}` 才恢复聆听。
-- 思考/回答时左侧圆钮变为“打断”并发送 `interrupt`，原生停止播放并回到 `listening`；自动 barge-in 仅预留协议。
+- 原「+ → 语音通话」操作表、微信式通话页、三个圆钮、音色跟随、静音、扬声器/听筒、手动打断、半双工与前台服务/锁屏交互保持不变；`设置通话` 页新增「本机直连 / 外部网关」切换，Android 默认本机直连。
+- 本机直连：VAD 判停后原生关闭采集（半双工）；ASR/LLM/TTS 失败为可恢复错误并回 listening；思考/回答时左侧圆钮调 `interrupt()`，原生取消 HTTP、停止 AudioTrack、450 ms 后回 listening；TTS 流完成后等 AudioTrack 排空再恢复采集。原生细节与真机结果见 [VOICE-CALL.md](./VOICE-CALL.md) 3.2、5.3。
+- 外部网关调试：上行 16 kHz mono s16le、40 ms/帧 base64；下行 24 kHz mono s16le；`asr_final`/`interrupt`/`tts_end`、`playbackDrained{token}` 与 `start.voice`/`set_voice` 协议不变。网关 `.env` 真实 DeepSeek/OpenAI 兼容配置仍可用。
+- 文本聊天不受影响：变更只在 voice 原生包、壳层 voice UI 与其资源注入；未改 chat-demo 源码/patch 或上游构建。
 - 详细契约：[VOICE-CALL-PROTOCOL.md](./VOICE-CALL-PROTOCOL.md)；实施/测试记录：[VOICE-CALL.md](./VOICE-CALL.md)。
 
 ---

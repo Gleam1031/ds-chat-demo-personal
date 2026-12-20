@@ -144,7 +144,13 @@ Web 层通过 `window.Capacitor.Plugins.VoiceCall` 调用；Android 在 `MainAct
 | `play({pcm, sampleRate})` | base64 PCM、24000 | `{queued:true}` | 追加一块 TTS PCM 到原生播放队列 |
 | `finishPlayback({token})` | string | `{ok:true}` | 标记本轮下发结束；原生排空后发 `playbackDrained`，携带同一 `token` 供前端对齐 `turnId` |
 | `stopPlayback()` | — | `{ok:true}` | 立即清空并停止播放（打断/重连/结束） |
-| `getState()` | — | 状态对象 | 调试与 UI 同步 |
+| `getState()` | — | 状态对象 | 调试与 UI 同步（外部网关模式音频引擎状态同样可用） |
+| `startEmbedded({apiKey, voice, mock, baseUrl?})` | API key（从 App 设置读取）、`voice`=`stella`/`tide`、`mock` boolean | `{running, embedded:true, mock, state, voice, ...状态对象}` | **仅 Android 内嵌引擎**：启动原生音频引擎 + `NativeVoiceSession` + 麦克风前台服务；`apiKey` 为空或 `mock=true` 时走原生 mock。apiKey 只在内存使用、不落盘/不打印 |
+| `setVoice({voice})` | `stella`/`tide` | `{ok, voice}` | 本机直连通话中切换下一轮 TTS 音色（来自 App 自动朗读设置） |
+| `interrupt()` | — | `{ok:true}` | 本机直连手动打断：取消当前 HTTP、停止 AudioTrack、复位 VAD、450 ms 后回 listening |
+| `getEmbeddedSnapshot()` | — | `{active, state, userText, assistantText, fatalError, mock, voice, muted, speaker, output, headset}` | 原生最终状态/字幕快照；锁屏恢复或 WebView 重载时用于兜底同步 |
+| `debugSetSyntheticInput({enabled})` | boolean | `{enabled}` | 仅 Debug 构建：忽略真实麦克风帧，准备注入自动化测试 PCM；Release 拒绝（`DEBUG_ONLY`） |
+| `debugInjectAudio({pcm})` | 16 kHz mono s16le base64 PCM | `{bytes, frames}` | 仅 Debug 构建：把 PCM 按 40 ms 帧送入 `NativeVoiceSession` 的同一个 VAD；用于确定性 CI/真机回归，Release 拒绝 |
 
 状态对象：
 
@@ -171,11 +177,17 @@ Web 层通过 `window.Capacitor.Plugins.VoiceCall` 调用；Android 在 `MainAct
 | `routeChange` | `{output, speaker, headset}` | 音频路由变化（耳机/蓝牙插拔、扬声器切换） |
 | `playbackDrained` | `{token}` | 原生播放队列真正排空（Android 等 AudioTrack 播放头追上写入帧数；iOS 等所有 buffer `.dataPlayedBack`） |
 | `audioInterruption` | `{reason}` | 音频焦点丢失（Android）/ 系统打断（iOS）；Web 结束通话并显示原因 |
-| `error` | `{message}` | 原生音频引擎失败；Web 结束通话 |
+| `error` | `{message}` | 外部网关模式：原生音频引擎失败；Web 结束通话 |
+| `callState` | `{state}` | **本机直连**：`thinking` / `speaking` / `interrupted` / `listening` 等状态变化（原生主线程推送） |
+| `caption` | `{userText, assistantText}` | **本机直连**：当前一轮完整字幕快照（ASR 完成更新 user，LLM 增量流式更新 assistant；原生主线程合并推送） |
+| `callError` | `{message, fatal}` | **本机直连**：`fatal=false` 为 ASR/LLM/TTS 单轮失败（回 listening）；`fatal=true` 为原生音频错误/焦点丢失，原生立即停引擎与前台服务，Web 收到后结束通话并显示原因 |
 
-> `playbackDrained` 必须按 `token` 匹配当前 `turnId`；打断后旧 token 的事件会被忽略。
+> `playbackDrained` 必须按 `token` 匹配当前 `turnId`；打断后旧 token 的事件会被忽略。  
+> **本机直连模式**下，引擎帧直接交给 `NativeVoiceSession`，不会向 WebView 发送 `audioFrame`、`playbackDrained`、`error`、`audioInterruption`（错误转为 `callError`）；`routeChange` 仍会发送。WebView 只接收低频状态/字幕并显示。
 
-## 8. 服务端配置与适配器
+## 8. 服务端配置与适配器（外部网关与桌面调试）
+
+> 本章仅描述可选的 `server/voice-gateway` 外部网关进程。Android 默认的「本机直连」不运行该进程，也不读取 `.env`；它使用 App 已保存的 `chat-demo:api-key` 直连 DeepSeek 官方 HTTPS API（见 7.1 的 `startEmbedded` 与 `docs/VOICE-CALL.md` 3.2/5.3）。
 
 默认 `mock/mock/mock` 无需任何密钥即可跑通全链路：服务端 VAD → mock ASR（内置演示文本）→ mock LLM（按句流式输出）→ mock TTS（24 kHz 提示音）。网关自动读取 `server/voice-gateway/.env`（Node ≥ 20.12；外部环境变量优先）。
 

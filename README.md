@@ -214,23 +214,23 @@ chat-demo 用 `blob:` URL 打开附件，而 Capacitor 的 WebView 既不能把 
 
 以前回车键同时也是发送键，手机上根本没法打换行。现在**手机端回车（含软键盘上的发送键）只换行**，发送统一走右下角按钮；桌面端仍是 Enter 发送、Shift+Enter 换行。输入框会跟着行数自动长高。
 
-## 语音通话（v1.0.9 起，需自备语音网关）
+## 语音通话（v1.0.9 起，Android 可独立通话）
 
-v1.0.9 新增半双工语音通话：输入栏右下角「+」→「语音通话」→ 微信式底部操作表（语音通话 / 设置通话 / 取消）；通话页参考微信（头像块 + 名称、三点状态、麦克风 / 红色挂断 / 扬声器三个大圆钮，思考/回答时左侧圆钮变为打断），中间保留当前一轮字幕。说话停顿后自动发送，DeepSeek（经自建语音网关）回答并实时显示字幕、由原生播放 TTS；支持静音、扬声器/听筒切换、手动打断、断线重连，Android 用麦克风前台服务支持后台/锁屏。iOS 已实现 AVAudioEngine + CallKit 代码，但尚未在 Xcode 编译/真机验证。
+v1.0.9 新增半双工语音通话：输入栏右下角「+」→「语音通话」→ 微信式底部操作表（语音通话 / 设置通话 / 取消）；通话页参考微信（头像块 + 名称、三点状态、麦克风 / 红色挂断 / 扬声器三个大圆钮，思考/回答时左侧圆钮变为打断），中间保留当前一轮字幕。**Android 已把原 `server/voice-gateway` 的编排逻辑内嵌到原生层**：采集 → 原生 VAD 判停 → DeepSeek 官方 ASR → 流式 LLM → 流式 TTS → AudioTrack 播放、12 轮会话上下文都在 Java 原生线程闭环；ASR/LLM/TTS 仍走 DeepSeek 云端，直接复用 App 内已保存的 API key（不硬编码、不落盘到原生层），**不需要电脑、Node.js 或本地 WebSocket 网关**。WebView 只接收状态/字幕事件，锁屏时不依赖 WebView 定时器；音色继续跟随自动朗读设置。支持静音、扬声器/听筒、手动打断、前台服务/锁屏；Android 没有 API key 时自动使用原生 mock 兜底。iOS 仍走外部网关（AVAudioEngine + CallKit 代码尚未在 Xcode 编译/真机验证）。
 
 输入栏「+」现在按微信样式在下方展开整宽附件面板：四宫格卡片为「拍摄 / 相册 / 语音通话 / 文件」（新增相册选图），卡片配色与比例按参考图（浅色 `#f5f5f5` 卡片 / 白底 / 黑字，深色 `#3c3c3c` 卡片 / `#0f0f0f` 底 / 浅字），展开/收起带 260ms 的 `transform`/`opacity` 动画（不逐帧改布局）。右侧始终保留语音输入、「+」与发送（生成中为停止）三个按钮：空输入时发送键呈禁用外观，有文字/附件可发送时高亮，生成中变为停止键（布局参考：左侧保留「深度思考 / 智能搜索」）。
 
 - 协议与原生插件契约：[docs/VOICE-CALL-PROTOCOL.md](docs/VOICE-CALL-PROTOCOL.md)
 - 实施计划、真机测试结果与已知限制：[docs/VOICE-CALL.md](docs/VOICE-CALL.md)
-- 本地 mock 网关（无需密钥）：
+- **Android 本机直连（默认）**：打开「+」→「语音通话」，无需启动任何电脑服务或 `adb reverse`；确保 App 设置里已填入 DeepSeek API key。`设置通话` 页的「本机直连」使用内置引擎；没有 key 或调试开关 `dsh.voice.native.mock.v1=1` 时走原生 mock（演示台词 + 提示音）。默认声音仍跟随设置里的自动朗读音色。
+- **外部网关（桌面调试，仍保留）**：在 `设置通话` 切到「外部网关」，启动 `server/voice-gateway` 并执行 `adb reverse tcp:8787 tcp:8787`；App 内默认地址 `ws://127.0.0.1:8787/ws/voice-chat`，也可填局域网/公网 `wss://`。当前为开发阶段放开了 clear-text/mixed-content，生产必须改 `wss://` 并移除放行配置。
 
 ```bash
 cd server/voice-gateway
-node src/server.js        # ws://0.0.0.0:8787/ws/voice-chat；自动读取 .env，未配置时默认 mock ASR/LLM/TTS
+node src/server.js        # 仅外部网关调试需要；自动读取 .env，未配置时默认 mock ASR/LLM/TTS
 ```
 
-- Android 真机先做 `adb reverse tcp:8787 tcp:8787`，App 内默认网关地址即 `ws://127.0.0.1:8787/ws/voice-chat`；也可以填 `wss://` 地址。当前为开发阶段放开了 clear-text/mixed-content，生产必须改 `wss://` 并移除放行配置。
-- 网关会自动加载 `server/voice-gateway/.env`（Node ≥ 20.12）。真实 DeepSeek 配置：填入 `DEEPSEEK_API_KEY`，并把 `LLM_PROVIDER` / `ASR_PROVIDER` / `TTS_PROVIDER` 都设为 `deepseek`（ASR/TTS 与 LLM 复用同一个 key；音色跟随 App 设置里的「朗读音色」，网关 `TTS_VOICE` 仅作未传音色时的回退，默认 `tide`）；也可改用 `openai` provider 接 OpenAI 兼容语音服务。模板见 `server/voice-gateway/.env.example`。
+- 外部网关会自动加载 `server/voice-gateway/.env`（Node ≥ 20.12）。真实 DeepSeek 配置：填入 `DEEPSEEK_API_KEY`，并把 `LLM_PROVIDER` / `ASR_PROVIDER` / `TTS_PROVIDER` 都设为 `deepseek`（ASR/TTS 与 LLM 复用同一个 key；音色跟随 App 设置里的「朗读音色」，网关 `TTS_VOICE` 仅作未传音色时的回退，默认 `tide`）；也可改用 `openai` provider 接 OpenAI 兼容语音服务。模板见 `server/voice-gateway/.env.example`。
 
 ## 填入 API Key
 

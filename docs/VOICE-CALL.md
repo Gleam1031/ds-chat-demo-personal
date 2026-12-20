@@ -1,6 +1,6 @@
 # 语音通话功能：探查、实施计划与联调记录
 
-> 日期：2026-12-16（2026-12-17 更新语音通话 UI；2026-12-18 接入 DeepSeek 官方语音）　设备：vivo V2444A（Android 15 / API 35，720×1608）　应用版本：v1.0.8（versionCode 108）
+> 日期：2026-12-16（2026-12-17 更新语音通话 UI；2026-12-18 接入 DeepSeek 官方语音；2026-12-20 Android 内嵌原生语音引擎）　设备：vivo V2444A（Android 15 / API 35，720×1608）　应用版本：v1.0.9（versionCode 109）
 > 接口契约见 [VOICE-CALL-PROTOCOL.md](./VOICE-CALL-PROTOCOL.md)；壳工程总体架构见 [ARCHITECTURE.md](./ARCHITECTURE.md)。
 
 | 入口操作表（输入栏「+」→ 语音通话） | 通话中：正在聆听 | 通话中：正在回答（字幕 + 原生播放） |
@@ -75,17 +75,28 @@ test/deepseek-audio.test.js  DeepSeek ASR/TTS 适配器请求与流式单测
 新增：
 
 - `android/app/src/main/java/com/dsdemo/shell/voice/VoiceCallPlugin.java`
-  - Capacitor 插件 `VoiceCall`；权限（`RECORD_AUDIO`、`POST_NOTIFICATIONS`）；方法 `start/stop/setCaptureEnabled/setMuted/setSpeaker/play/finishPlayback/stopPlayback/getState/checkPermissions/requestPermissions`；事件 `audioFrame/routeChange/playbackDrained/audioInterruption/error`。
+  - Capacitor 插件 `VoiceCall`；权限（`RECORD_AUDIO`、`POST_NOTIFICATIONS`）。外部网关模式保留 `start/stop/setCaptureEnabled/setMuted/setSpeaker/play/finishPlayback/stopPlayback/getState/checkPermissions/requestPermissions` 与 `audioFrame/routeChange/playbackDrained/audioInterruption/error` 事件。
+  - **本机直连模式新增方法**：`startEmbedded({apiKey, voice, mock})`（启动原生引擎+会话+前台服务）、`setVoice({voice})`、`interrupt()`、`getEmbeddedSnapshot()`；新增事件 `callState`、`caption`、`callError`。本机模式启动后引擎帧直接进入 `NativeVoiceSession`，**不再向 WebView 发高频 `audioFrame` / `playbackDrained` 事件**，只同步状态与字幕；`routeChange` 仍上报 UI。
+  - `stop()` 同时停止原生会话与引擎；`getEmbeddedSnapshot()` 在锁屏/WebView 挂起恢复后同步最终状态与字幕（含致命错误）。Debug 构建额外提供 `debugSetSyntheticInput/debugInjectAudio` 用于确定性音频注入测试（Release 构建拒绝）。
 - `.../voice/VoiceAudioEngine.java`
-  - 采集：`AudioRecord`（`VOICE_RECOGNITION`，16 kHz mono s16le，40 ms/帧，base64 事件）。半双工/静音时**释放** `AudioRecord`，恢复时**重建**（解决部分机型 `stop()` 后复用录音读到持续静音的问题）。
+  - 采集：`AudioRecord`（`VOICE_RECOGNITION`，16 kHz mono s16le，40 ms/帧）；Listener 直接交付 `byte[]` PCM，外部网关模式由插件 base64 给 Web，本机模式直接交给原生 VAD。半双工/静音时**释放** `AudioRecord`，恢复时**重建**（解决部分机型 `stop()` 后复用录音读到持续静音的问题）。
   - 播放：`AudioTrack`（`MODE_STREAM`、USAGE_VOICE_COMMUNICATION、SPEECH），队列+播放线程；`finishPlayback(token)` 等播放头追上写入帧数后发 `playbackDrained{token}`。
   - 路由：API 31+ 通过 `getAvailableCommunicationDevices()` + `setCommunicationDevice()` 切扬声器/听筒/有线/蓝牙/USB，旧系统回退 `setSpeakerphoneOn()` + 蓝牙 SCO；`AudioDeviceCallback` 监听耳机插拔并重发路由；启动后 400 ms 再应用一次（规避首帧路由尚未就绪）。
   - 音频焦点（`AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE`）与丢失通知；`PARTIAL_WAKE_LOCK`。
+- `.../voice/VoiceVad.java`
+  - Java 版能量 VAD，规则和 `server/voice-gateway/src/vad.js` 对齐：16 kHz / 20 ms 帧 / RMS ≥ 0.018、静音 800 ms 判停、最短 250 ms、最长 15 s、预录 300 ms；有 JUnit 单测。
+- `.../voice/DeepSeekClient.java`
+  - 原生 HTTPS 客户端：ASR 以 multipart 上传 16 kHz WAV 到 `/v1/tools/asr`；LLM 用 `/chat/completions` SSE 流式增量；TTS 调 `/v1/tools/tts`（`format:"pcm"`，`voice_id` 为 `stella`/`tide`）读取 24 kHz PCM 流；`TurnHandle` 负责打断时断开连接/关闭流。API key 仅存在本次会话内存中，不落盘、不打日志。
+- `.../voice/NativeVoiceSession.java`
+  - 原生编排：`AudioFrame → VoiceVad → 流式 ASR → 流式 LLM → 流式 TTS → AudioTrack`，原生线程池 + 主线程 Handler 定时，不依赖 WebView 定时器。半双工：VAD 判停即关闭采集，TTS 流结束后 `finishPlayback(token)`，`onPlaybackDrained` 恢复采集并回 `listening`。
+  - 会话上下文：每次通话独立维护最近 24 条（12 轮）消息；仅在整轮 TTS 下发成功后提交 user/assistant，打断或失败的轮次不进入历史。系统提示词与外部网关一致。
+  - 手动打断：`interrupt()` 取消当前 HTTP、清空 AudioTrack、复位 VAD、恢复采集，原生定时 450 ms 后回到 `listening`。错误处理：ASR/LLM/TTS 失败发非致命 `callError` 并回 listening；原生音频错误/焦点丢失发致命错误并立即停引擎/前台服务。
+  - Mock 兜底：API key 为空或 `mock=true` 时不访问网络，使用与 `providers/mock.js` 相同的演示台词、模拟流式回复与 24 kHz 提示音；仍走真实 AudioRecord/VAD/AudioTrack 链路。
 - `.../voice/VoiceCallService.java`
-  - 麦克风类型前台服务（`foregroundServiceType="microphone"`），通知渠道 `ds_voice_call`，`foregroundId=7001`，低优先级、ongoing、category=call，点击返回 App。
+  - 麦克风类型前台服务（`foregroundServiceType="microphone"`），通知渠道 `ds_voice_call`，`foregroundId=7001`，低优先级、ongoing、category=call，点击返回 App；本机/外部网关模式共用。
 - `MainActivity.java`：`onCreate` 里 `registerPlugin(VoiceCallPlugin.class)`；开发阶段放开 WebView mixed-content（见第 4 节）。
-- `AndroidManifest.xml`：新增 `FOREGROUND_SERVICE`、`FOREGROUND_SERVICE_MICROPHONE`、`POST_NOTIFICATIONS`、`WAKE_LOCK`，声明 `.voice.VoiceCallService`（`foregroundServiceType="microphone"`），`android:usesCleartextTraffic="true"`（开发用，见限制）。
-- `android/app/build.gradle` 版本保持 `versionCode 108 / versionName "1.0.8"`（未发版）。
+- `AndroidManifest.xml`：`INTERNET`、`FOREGROUND_SERVICE`、`FOREGROUND_SERVICE_MICROPHONE`、`POST_NOTIFICATIONS`、`WAKE_LOCK`、`RECORD_AUDIO`、`MODIFY_AUDIO_SETTINGS`，声明 `.voice.VoiceCallService`（`foregroundServiceType="microphone"`），`android:usesCleartextTraffic="true"`（开发用，见限制；本机 DeepSeek 请求走 HTTPS）。
+- `android/app/build.gradle` 当前版本 `versionCode 109 / versionName "1.0.9"`；`test/.../VoiceVadTest.java` 覆盖 Java VAD 判停、预录与短噪声丢弃。
 
 ### 3.3 iOS 原生层
 
@@ -103,12 +114,13 @@ test/deepseek-audio.test.js  DeepSeek ASR/TTS 适配器请求与流式单测
 
 - `scripts/ui/shell-voice-call.js`（壳层 IIFE，无构建依赖）：
   - 入口：输入栏右下角「+」展开的附件面板中的「语音通话」。该按钮由 chat-demo 的 `ChatInput` 派发 `dsh:voice:open` 事件，壳层监听后弹出微信式底部操作表；不再有悬浮电话按钮。
-  - 入口操作表：全屏遮罩（背景模糊）+ 底部白色操作表「语音通话 / 设置通话 / 取消」。点「取消」或遮罩空白处关闭；点「语音通话」直接开始通话；点「设置通话」进入网关设置页（顶部有返回与关闭按钮），保留网关地址配置和「开始通话」按钮。
+  - 入口操作表：全屏遮罩（背景模糊）+ 底部白色操作表「语音通话 / 设置通话 / 取消」。点「取消」或遮罩空白处关闭；点「语音通话」直接使用当前引擎开始通话；点「设置通话」进入设置页（顶部有返回与关闭按钮），可切换「本机直连 / 外部网关」并配置外部网关地址。Android 默认本机直连；桌面浏览器与未内嵌引擎的 iOS 默认/回退外部网关。
   - 通话页（参考微信）：深绿色柔焦背景，上方白色圆角头像块 + “DeepSeek”，中间轻量字幕（只展示当前一轮，不再使用常驻卡片），下方「••• 正在聆听 / 正在思考 / 正在回答」状态，底部三个大圆钮：左（聆听时切换静音；思考/回答时变为打断）、中（红色挂断）、右（扬声器/听筒切换）。通话页没有顶栏。
-  - 状态机：`idle / connecting / listening / thinking / speaking / interrupted / reconnecting`；半双工在 `asr_final` 关闭采集、`tts_end` + 原生 `playbackDrained` 后恢复；思考/回答时左侧圆钮变为方块图标（`aria-label=打断`），点击发送 `interrupt`、原生 `stopPlayback`、进入 450 ms `interrupted` 后回 `listening`。
-  - WebSocket：连接/重连（最多 6 次，500 ms 起指数退避）、`start` 握手、PCM 上行、下行 TTS 推送原生有序队列、`turnId`/`token` 对齐、错误提示、原生事件绑定。
-  - 音色跟随：每次连接/重连的 `start` 携带 `voice = localStorage['chat-demo:tts-voice']`（`stella` / `tide`，缺省 `tide`，与 chat-demo 的自动朗读设置共用）；通话中每 700 ms 检查一次设置，变化时发送 `set_voice`，网关下一轮 TTS 生效。挂断后停止检查。
-  - 字幕用 DOM `textContent` 写入（不拼 HTML），流式文本用 rAF 合并更新。
+  - 本机直连（Android 默认）：`startCall()` 判断 `dsh.voice.engine.v1`（默认 native）后走 `startNativeCall()`：从 `chat-demo:api-key` 读取 App 已保存的 DeepSeek key，从 `chat-demo:tts-voice` 读取当前音色，调用 `VoiceCall.startEmbedded()`；之后**不建立 WebSocket、不发送 PCM、由 WebView 只接收 `callState` / `caption` / `callError`** 并更新 UI。`interrupt()` 调原生 `interrupt()`，`toggleMute/toggleSpeaker` 仍走原生 `setMuted/setSpeaker`。锁屏恢复/页面重载时通过 `getEmbeddedSnapshot()` 用原生最终状态和字幕兜底同步。
+  - 外部网关（调试保留）：`S.engine === 'gateway'` 时走原有 WebSocket 路径：连接/重连（最多 6 次，500 ms 起指数退避）、`start` 握手、PCM 上行、下行 TTS 推送原生有序队列、`turnId`/`token` 对齐、错误提示。`S.engine === 'gateway'` 时 `interrupt()` 发送 `interrupt` 并在原生停止播放 450 ms 后回 listening；本机模式的 interrupted→listening 定时由原生完成。
+  - 状态机：`idle / connecting / listening / thinking / speaking / interrupted / reconnecting`；本机直连的半双工由原生 VAD/会话关闭/恢复采集，状态由原生 `callState` 推送（`thinking` 覆盖 ASR 与 LLM 阶段，收到首块 TTS 进入 `speaking`，原生 `playbackDrained` 后回 `listening`）；外部网关仍由 Web 响应 `asr_final/tts_end/playbackDrained`。
+  - 音色跟随：每次连接/重连的 `start` 或 `startEmbedded` 携带 `voice = localStorage['chat-demo:tts-voice']`（`stella` / `tide`，缺省 `tide`，与 chat-demo 的自动朗读设置共用）；通话中每 700 ms 检查一次设置，变化时外部网关发 `set_voice`、本机调原生 `setVoice`，下一轮 TTS 生效。挂断后停止检查。
+  - 字幕用 DOM `textContent` 写入（不拼 HTML）；外部网关流式文本用 rAF 合并更新，本机直连由原生推送完整当前轮字幕快照后再渲染，不依赖 WebView 的计时器驱动链路。
 - `scripts/ui/shell-voice-call.css`：入口操作表（含滑入动画）、设置页、通话页（背景/头像/三点状态/三个圆钮）、当前一轮字幕、安全区适配、低高度屏幕与 `prefers-reduced-motion` 适配。
 - `scripts/apply-shell-ui.mjs`：把 `shell-voice-call.{css,js}` 加入注入清单（因此每次 `dist` 重建后都会自动注入，不手改 dist）。
 - 输入栏「+」附件面板（通过 `patches/0001` 改 chat-demo 源码，`ChatInput.tsx` + `ChatInput.module.css`）：点「+」时先收起键盘，在输入栏下方展开整宽面板，四宫格卡片为「拍摄 / 相册 / 语音通话 / 文件」。图标和标签都在同一圆角卡片内，图案面积缩小（图标 20px，卡片约 80×66px @360 宽）以增大留白；配色按参考图：浅色面板 `#ffffff` / 卡片 `#f5f5f5` / 黑字，深色面板 `#0f0f0f` / 卡片 `#3c3c3c` / 浅字 `#f2f2f2`。
@@ -172,6 +184,15 @@ node --test
 
 结果：**8/8 通过**（VAD 判停/预录/短噪声忽略；WebSocket 全链路 start → audio → asr_partial/final → llm_delta → tts_audio_chunk → tts_end；interrupt 返回 `tts_end reason=interrupted`；DeepSeek ASR/TTS 适配器的请求体、multipart WAV、24 kHz PCM 分块与错误处理；DeepSeek TTS 语音参数的 `start`/`set_voice` 切换与非法值回退）。
 
+Android 原生引擎单测：
+
+```bash
+cd android
+gradlew.bat :app:testDebugUnitTest
+```
+
+`VoiceVadTest` 通过（`BUILD SUCCESSFUL`，覆盖：预录 300 ms、静音 500 ms 判停、最短有效语音 200 ms、短点击丢弃并复位下一句）。
+
 ### 5.2 真机步骤与观察
 
 环境：vivo V2444A（Android 15/API 35），`adb reverse tcp:8787 tcp:8787`，网关 `node src/server.js`（默认 mock providers），App 通过 `node scripts/build-android.mjs` 构建后 `adb install -r`。
@@ -200,30 +221,55 @@ node --test
 | 展开/收起动画 | 面板固定贴底，动画期间高度恒为 94 CSS px、输入栏根高度恒为 106px（不再逐帧改布局）。展开采样（约 35ms）：面板 top 724 → 692 → 667 → 651 → 638 → 633 → 631 → 630，输入栏底边 696 → 671 → 651 → 639 → 628 → 625 → 623 → 622；收起反向 630 → 662 → 687 → 703 → 713 → 719 → 722 → 724。首页 360px 宽 rAF：展开 29 帧平均 16.7ms / p95 16.7ms / 最大 16.7ms；收起 27 帧平均 16.7ms / p95 16.8ms / 最大 16.8ms |
 | 发送键 | 始终显示在右侧末尾：空输入时为禁用外观，输入文字/添加附件后高亮，生成中切换为停止键；清空草稿后恢复禁用外观（按钮仍在） |
 
-### 5.3 复现测试的方法
+### 5.3 Android 内嵌原生引擎真机验证（2026-12-20）
 
-1. 启动网关：`cd server/voice-gateway && node src/server.js`（自动读取目录下 `.env`，Node ≥ 20.12；无密钥用 mock）。真实 DeepSeek：在 `.env` 中填写 `DEEPSEEK_API_KEY=`，令 `LLM_PROVIDER=deepseek`、`ASR_PROVIDER=deepseek`、`TTS_PROVIDER=deepseek`；ASR/TTS 复用同一个 key。TTS 音色由 App 的自动朗读设置传入，`TTS_VOICE` 只是回退默认（`tide`）。诊断可加 `VAD_DEBUG=1`。
-2. `adb reverse tcp:8787 tcp:8787`；构建并安装 `node scripts/build-android.mjs` 产出的 APK。
-3. 点输入栏右下角「+」→「语音通话」→ 弹出操作表；首次在「设置通话」填好网关地址后返回，点「语音通话」开始（也可在设置页直接点「开始通话」）→ 允许麦克风 → 对着手机说话，停顿约 0.8 秒自动发送。
-4. 观察界面状态与网关日志；聆听时点左侧圆钮静音，思考/回答时点左侧圆钮打断，右侧圆钮切换扬声器/听筒，中间红色按钮结束。
-5. 后台/锁屏测试：`adb shell input keyevent 26` 锁屏，另开终端观察网关日志的帧数与 `dumpsys audio` 的 `Playback active`；建议同时用 `adb logcat` 检查是否被厂商省电策略杀进程。
+环境：vivo V2444A（Android 15 / API 35），App 为 `node scripts/build-android.mjs` 构建的 v1.0.9 debug APK（`versionCode 109`）。**电脑上的 `server/voice-gateway` 未启动**（`Get-NetTCPConnection -LocalPort 8787 -State Listen` 为空），未配置 `adb reverse tcp:8787`，App 的 `dsh.voice.engine.v1` 未设置（Android 默认 `native`）；App 已保存的 DeepSeek API key 长度 35，测试过程中未打印 key。观察方式：`adb logcat -s DSVoiceNative:I` + `VoiceCall.getEmbeddedSnapshot()` + WebView DOM。
 
-> 说明：上述测试中没有真实人工说话；自动判停通过电脑外放语音/测试音和测试用的 PCM 帧注入触发。合成的 PCM 注入走的是**原生事件桥 → Web 层 → WebSocket → 网关 → 原生 TTS 播放**的真实路径，只是替代了麦克风输入；真实麦克风采集也持续被网关接收（帧计数）。本轮新 UI 的通话状态另用临时脚本化 WebSocket 网关（未写入仓库）发送 `asr_final` / `llm_delta` / `tts_audio_chunk` 触发，未使用或改动用户的聊天会话。
+| 项目 | 结果 |
+|---|---|
+| 默认引擎与本机直连启动 | `设置通话` 中「本机直连」选中且按钮可用，外部网关地址区域隐藏（`gatewayConfig.hidden=true`）；点「语音通话」/「开始通话」后 `startEmbedded mock=false voice=tide`，通话层 `listening`，前台服务 `VoiceCallService` 启动，8787 端口始终无监听 |
+| 原生 VAD + 真实麦克风采集 | 调试构建先用真实手机麦克风测试：`mWakefulness=Awake` 时环境人声被 `AudioRecord → VoiceVad` 自动捕获（`speechBytes` 44,800–108,800），原生会话发出真实 DeepSeek ASR/LLM/TTS 请求并完成 `thinking → speaking → listening`；其中一次 ASR 返回空串被作为可恢复错误 `没有听清，请再说一次`，采集恢复 listening（证明错误分支） |
+| 独立多轮（真实 DeepSeek，电脑网关关闭） | 为让文案可重复，本轮后续用例启用 Debug 专用 `debugSetSyntheticInput(true)` 忽略真实麦克风，并由 `debugInjectAudio` 注入 16 kHz PCM（由 DeepSeek TTS 预生成的测试语音 + 1.4 s 尾部静音；只替代麦克风，不绕过 VAD/ASR/LLM/TTS/AudioTrack）。**Turn 1** 注入「你好，我叫小明，请记住我的名字。」：VAD 判停 → 原生 ASR 文本完全一致 → LLM 流式增量（中间快照出现「你好小明」）→ `speaking` → `playback drained native-1` → `listening`；答复「你好小明，我记住你的名字了。有什么想聊的或者需要帮忙的，尽管说。」。**Turn 2** 注入「我叫什么名字？」：ASR 文本一致 → 答复「你叫小明呀，我记着呢。」，说明原生上下文（24 条消息）在轮次间保留；日志 `turn native-2`，全程 `mock=false` |
+| 音色跟随（原生） | Turn 2 前把 App 设置 `chat-demo:tts-voice` 从 `tide` 改为 `stella`；约 1 秒内日志 `voice=stella`，`getEmbeddedSnapshot().voice` 与 Turn 2 实际 TTS 使用 `stella`；测试结束恢复 `tide`，日志 `voice=tide` |
+| 手动打断（原生） | Turn 3 注入后观察到 `thinking → speaking`（此时左侧圆钮 `mode=interrupt`）；通过 Web UI 点击左侧圆钮：原生日志 `interrupt native-3`，约 0.4–0.6 s 内 DOM/快照依次 `speaking → interrupted → listening`，按钮恢复 `mode=mute/aria-label=静音`，播放立即停止；被中断的 Turn 3 不写入原生历史 |
+| 锁屏/后台（原生） | 注入 Turn 4「我叫什么名字？」后立刻 `adb shell input keyevent 26`，1.2 s 后 `dumpsys power` 为 `mWakefulness=Asleep`。休眠 11 s 后日志显示原生线程已完成 `turn native-4`：ASR 19:23:11 → LLM 19:23:13 → TTS queued 19:23:16 → `playback drained native-4` 19:23:17；无需 WebView 定时器。唤醒后 `getEmbeddedSnapshot()` 与 DOM 均显示 `listening`、用户字幕「我叫什么名字？」、助手字幕「你叫小明。」（`docHidden=true` 时 CDP 查询也已同步到该快照） |
+| 原生 mock 兜底 | 设置 `dsh.voice.native.mock.v1=1` 后启动：`getEmbeddedSnapshot().mock=true`，原生日志 `turn native-1` → mock 台词/模拟回复 → 提示音 TTS → `playback drained` → DOM 字幕与 listening 状态正常；无任何云端请求 |
+| 外部网关调试回归 | 把 `dsh.voice.engine.v1` 临时设为 `gateway`，启动本地 mock 网关并 `adb reverse tcp:8787 tcp:8787`；从操作表点「语音通话」后 WebSocket 模式进入 `listening`（`plugin.getState().running=true`，`getEmbeddedSnapshot().active=false`），结束通话后 overlay 关闭；随后删除测试 key `dsh.voice.engine.v1` 恢复 Android 默认 native |
+
+> 说明：可控多轮对话**不是由人对着麦克风朗读**，而是 Debug 构建的原生 PCM 注入：`debugInjectAudio → NativeVoiceSession 的同一 VoiceVad → DeepSeek ASR/LLM/TTS → AudioTrack`。这样文案、时长和轮次可重复，`mock=false` 且电脑网关完全关闭；真实麦克风路径另在上表“原生 VAD + 真实麦克风采集”中观察到实际采集与环境人声触发的真实轮次。测试没有改动用户的聊天会话。`debugSetSyntheticInput/debugInjectAudio` 仅在可调试构建可用，Release 构建会拒绝。
+
+### 5.4 复现测试的方法
+
+**Android 本机直连（推荐，无需电脑网关）**
+
+1. 构建并安装 APK：`node scripts/build-android.mjs` → `adb install -r DS-Demo-v1.0.9.apk`（或当前版本文件名）。
+2. 在 App 中填好 DeepSeek API key（设置），确认系统已授予麦克风权限；不需要启动 `server/voice-gateway`，也不需要 `adb reverse`。
+3. 点输入栏右下角「+」→「语音通话」→「设置通话」确认选中「本机直连」→ 返回点「语音通话」或点「开始通话」；对着手机说话，停顿约 0.8 秒后由原生 VAD 判停并直接请求 DeepSeek 云端。
+4. 观察通话页状态/字幕与 `adb logcat -s DSVoiceNative:I`；聆听时点左侧圆钮静音，思考/回答时点左侧圆钮打断，右侧圆钮切换扬声器/听筒，中间红色按钮结束。
+5. 锁屏测试可 `adb shell input keyevent 26` 后观察 `dumpsys power`、logcat 中原生 ASR/LLM/TTS/playback drained；解锁后 Web UI 会通过 `getEmbeddedSnapshot()` 恢复最终状态/字幕。
+
+**外部网关 / 桌面调试（可选，仍保留）**
+
+1. 启动网关：`cd server/voice-gateway && node src/server.js`（自动读取目录下 `.env`，Node ≥ 20.12；无密钥用 mock）。真实 DeepSeek：在 `.env` 中填写 `DEEPSEEK_API_KEY=`，令 `LLM_PROVIDER=deepseek`、`ASR_PROVIDER=deepseek`、`TTS_PROVIDER=deepseek`；ASR/TTS 复用同一个 key。TTS 音色由 App 自动朗读设置传入，`TTS_VOICE` 只是回退默认（`tide`）。诊断可加 `VAD_DEBUG=1`。
+2. `adb reverse tcp:8787 tcp:8787`；在 App 的「设置通话」里切到「外部网关」，确认地址 `ws://127.0.0.1:8787/ws/voice-chat`；返回操作表点「语音通话」开始，后续步骤同上。
+3. 观察界面状态与网关日志；控制按钮行为与本机直连一致。切回「本机直连」会重新使用 App 内嵌引擎，不再需要电脑。
+
+> 说明：上述 5.2 早期的外部网关/脚本化网关用例说明了内嵌前各阶段的验证；本轮 5.3 是 Android 内嵌引擎的独立真机结果。两者都不要在正式环境使用调试注入或明文网关。
 
 ## 6. 已知限制
 
-1. **iOS 尚未编译与真机验证**。本机没有 macOS/Xcode；`VoiceAudioEngine.swift` / `VoiceCallPlugin.swift` 是照 Capacitor 8 与 iOS 15+ API 编写的，可能有编译细节需在 Xcode 修正。特别是 CallKit + AVAudioSession 激活时序、Swift 并发/生命周期、`cap sync` 后 `SceneDelegate` 注册是否生效，需要真机确认。
+1. **iOS 尚未编译与真机验证，且没有内嵌引擎**。本机没有 macOS/Xcode；`VoiceAudioEngine.swift` / `VoiceCallPlugin.swift` 是照 Capacitor 8 与 iOS 15+ API 编写的，可能有编译细节需在 Xcode 修正。本轮 Android 内嵌的 `NativeVoiceSession/VoiceVad/DeepSeekClient` 是 Java 实现，iOS 仍只能走外部网关（`startEmbedded` 等新方法未在 Swift 中实现，Web 层会自动回退/仅显示外部网关）。
 2. **iOS 后台/锁屏**：请求了 `audio` + `voip` 后台模式并做了 CallKit/AVAudioSession 桥接，但 WKWebView 后台网络/JS 是否持续、VoIP 模式是否满足 App Store，都未验证；生产建议评估 native WebSocket 或仅保留 `audio` + CallKit 的本地通话界面。`voip` 后台模式若无 PushKit 可能被审核拒绝。
-3. **WebView 后台定时器节流**：Android 锁屏时 JS `setTimeout` 被明显节流（实测 CDP 注入循环卡住）。正常语音的采集帧、WebSocket 消息、原生播放完成事件是事件驱动的，不受影响；但**重连退避、450 ms 打断提示、rAF 字幕更新**等依赖定时器/渲染的代码可能延迟。断线重连在锁屏时有延迟甚至要等亮屏（重连逻辑仍会执行）。
+3. **WebView 后台定时器节流**：Android 锁屏时 JS `setTimeout` 被明显节流。**本机直连模式**的采集、VAD、ASR、LLM、TTS、播放、450 ms 打断定时与会话上下文全部在原生线程/Handler，不依赖 WebView（5.3 的锁屏 Turn 4 已验证休眠中完整跑完并回 listening）；WebView 只接收状态/字幕，解锁后还会用 `getEmbeddedSnapshot()` 补齐。**外部网关模式**仍沿用 Web 状态机，重连退避与 rAF 字幕在锁屏时可能延迟。
 4. **未做自动 barge-in**：半双工，播放时麦克风关闭；需要用户点思考/回答时左侧的打断圆钮。协议已预留 `interrupt`，客户端/服务端处理就绪；自动语音检测打断需要全双工 + 回声消除，未实现。
-5. **真实 ASR/TTS 验证范围**：DeepSeek 官方 ASR/TTS 已用真实 key 做 API 冒烟和网关全链路验证（TTS 生成的 3.4 秒中文语音注入网关 → VAD → ASR → LLM → TTS；App 真机连接真实网关进入 `listening`），但尚未做真人对着手机说话的长时通话测试；OpenAI 兼容 audio provider 也仍未用真实服务验证。真实 ASR 只在完整音频后返回 `asr_final`，没有 partial；DeepSeek/OpenAI 兼容真实 TTS 都是 24 kHz PCM，其他采样率需要服务端重采样或扩展原生。
+5. **真实 ASR/TTS 验证范围**：DeepSeek 官方 ASR/LLM/TTS 已用真实 key 分别验证了外部网关和 Android 原生内嵌两条链路。原生内嵌完成了两轮连续真实对话（上下文记忆“小明”）、原生打断、原生音色切换，以及锁屏休眠中的完整一轮。可控多轮输入使用 Debug 专用 PCM 注入（替代麦克风，不绕过 VAD/ASR/LLM/TTS/AudioTrack）；真实手机麦克风另观察到环境人声触发真实原生轮次，但尚未做真人按固定脚本朗读、长时间、多网络环境下的通话稳定性测试。OpenAI 兼容 audio provider 仍未用真实服务验证，且只能通过外部网关使用。真实 ASR 只在完整音频后返回文本，没有 partial；真实 TTS 固定 24 kHz PCM，其他采样率需重采样或扩展。
 6. **TTS 延迟**：LLM 全文生成完才开始合成（句级流式 TTS 未做），mock 可接受，生产体验会偏慢。
-7. **安全**：MVP 无鉴权、无 TLS 终止、无速率限制；Android 开发构建开启 cleartext + WebView mixed-content，iOS ATS 放行。生产必须改 `wss://`、加 token 校验、收敛 ATS/cleartext。
-8. **服务端会话仅在内存**：服务端重启/30 分钟过期后重连不保留上下文；mock TTS 是提示音而非真实语音；mock ASR 是固定演示台词（不识别真实说话内容）。真实 STT 可接 DeepSeek 官方 `ASR_PROVIDER=deepseek` 或 OpenAI 兼容 `ASR_PROVIDER=openai`。
+7. **安全**：本机直连的 DeepSeek 请求走 HTTPS（`https://api.deepseek.com`），API key 由 WebView 从 App 已保存的设置读取后经 Capacitor 桥传入原生会话内存，不写入原生磁盘、不打印日志；没有硬编码密钥。Debug 构建的 `debugSetSyntheticInput/debugInjectAudio` 在 Release 构建拒绝。外部网关仍是开发级：无鉴权、无 TLS 终止、无速率限制；Android 开发构建开启 cleartext + WebView mixed-content，iOS ATS 放行。若启用外部网关，生产必须改 `wss://`、加 token 校验、收敛 ATS/cleartext。
+8. **会话上下文仅在内存**：原生内嵌每次通话新建 `NativeVoiceSession`，只保留最近 24 条消息（12 轮），挂断即释放，不跨通话持久化；外部网关进程重启/30 分钟过期后同样丢失。原生内嵌目前只实现 DeepSeek 官方 ASR/LLM/TTS 与 mock；OpenAI 兼容 provider 仍仅外部网关支持。mock TTS 是提示音而非真实语音；mock ASR 是固定演示台词（不识别真实说话内容）。
 9. **Android 蓝牙路由**：测试机连接蓝牙时，初始 `setCommunicationDevice(speaker)` 时序可能短暂仍走蓝牙，已加 400 ms 重应用 + 路由变更回调；极端厂商 ROM 行为仍需验证。`VOICE_RECOGNITION` 在部分机型可能与系统通话音质/通路不同，当前以 ASR 可用性优先。
 10. **Android 后台被厂商杀进程**：依赖麦克风 FGS + partial wake lock，但未处理电池优化白名单/自启动；vivo 等 ROM 在极端省电下仍可能终止。
 11. **iOS 麦克风权限文案与本地网络提示**已配置；首启引导与设置页没有语音通话开关，入口只在输入栏「+」附件面板里（未请求新增设置项）。
-12. **版本号未变**：仍为 1.0.8 / 108；是否升版与发布待用户决定。
+12. **版本与发布**：当前构建版本为 1.0.9 / 109（由 v1.0.9 发布提交确定）；本轮未再升版。原生内嵌引擎对 DeepSeek 接口的认证、余额/限流错误以非致命 `callError` 返回 UI（进入下一次聆听），不会自动切换 mock 或自动重试同一轮；原生模式没有 WebSocket 重连状态机（每轮独立 HTTPS 请求）。
 
 ## 7. 后续建议（优先级）
 

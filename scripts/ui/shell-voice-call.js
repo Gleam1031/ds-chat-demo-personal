@@ -14,6 +14,9 @@
 
   const STORE_KEY = 'dsh.voice.gateway.v1';
   const DEFAULT_GATEWAY = 'ws://127.0.0.1:8787/ws/voice-chat';
+  const ENGINE_STORE_KEY = 'dsh.voice.engine.v1';
+  const NATIVE_MOCK_KEY = 'dsh.voice.native.mock.v1';
+  const API_KEY_STORE_KEY = 'chat-demo:api-key';
   const MAX_RECONNECT_ATTEMPTS = 6;
   // 与 chat-demo 自动朗读设置共用同一个值：stella（海星）/ tide（暗潮）。
   const TTS_VOICE_KEY = 'chat-demo:tts-voice';
@@ -22,6 +25,46 @@
       return localStorage.getItem(TTS_VOICE_KEY) === 'stella' ? 'stella' : 'tide';
     } catch {
       return 'tide';
+    }
+  };
+  const canUseNativeEngine = () => {
+    try {
+      return window.Capacitor?.getPlatform?.() === 'android' && !!window.Capacitor?.Plugins?.VoiceCall;
+    } catch {
+      return false;
+    }
+  };
+  /** Android 原生插件可用时默认本机直连；桌面浏览器 / 未内嵌引擎的 iOS 默认保留外部网关调试。 */
+  const readEngine = () => {
+    let stored = '';
+    try {
+      stored = localStorage.getItem(ENGINE_STORE_KEY) || '';
+    } catch {
+      stored = '';
+    }
+    if (stored === 'gateway') return 'gateway';
+    if (stored === 'native') return canUseNativeEngine() ? 'native' : 'gateway';
+    return canUseNativeEngine() ? 'native' : 'gateway';
+  };
+  const saveEngine = (engine) => {
+    try {
+      localStorage.setItem(ENGINE_STORE_KEY, engine);
+    } catch {
+      // ignore
+    }
+  };
+  const readApiKey = () => {
+    try {
+      return (localStorage.getItem(API_KEY_STORE_KEY) || '').trim();
+    } catch {
+      return '';
+    }
+  };
+  const nativeMockRequested = () => {
+    try {
+      return localStorage.getItem(NATIVE_MOCK_KEY) === '1';
+    } catch {
+      return false;
     }
   };
   const STATE_TEXT = {
@@ -72,7 +115,9 @@
     history: [],
     error: '',
     gateway,
+    engine: readEngine(),
     listenersBound: false,
+    nativeSnapshotSyncing: false,
   };
 
   let ui = null;
@@ -98,11 +143,19 @@
 
   const startVoiceFollow = () => {
     if (voiceFollowTimer) return;
-    // 设置页的自动朗读音色写入 localStorage；通话期间在下一轮朗读前同步到网关。
+    // 设置页的自动朗读音色写入 localStorage；通话期间在下一轮朗读前同步到网关/原生会话。
     voiceFollowTimer = window.setInterval(() => {
-      if (!S.callActive || !S.wsReady) return;
+      if (!S.callActive) return;
       const voice = readTtsVoice();
       if (voice === announcedVoice) return;
+      if (S.engine === 'native') {
+        announcedVoice = voice;
+        void nativeCall('setVoice', { voice }).catch(() => {
+          if (announcedVoice === voice) announcedVoice = null;
+        });
+        return;
+      }
+      if (!S.wsReady) return;
       if (sendControl({ type: 'set_voice', voice })) announcedVoice = voice;
     }, 700);
   };
@@ -559,6 +612,29 @@
           if (!S.callActive) return;
           fatalCall(`原生音频错误：${data?.message || '未知错误'}`);
         }),
+        plugin.addListener('callState', (data) => {
+          if (S.engine !== 'native' || !S.callActive || !data || typeof data.state !== 'string') return;
+          if (!STATE_TEXT[data.state]) return;
+          S.state = data.state;
+          render();
+        }),
+        plugin.addListener('caption', (data) => {
+          if (S.engine !== 'native' || !S.callActive || !data) return;
+          S.current = {
+            user: typeof data.userText === 'string' ? data.userText : '',
+            assistant: typeof data.assistantText === 'string' ? data.assistantText : '',
+          };
+          scheduleTranscript();
+        }),
+        plugin.addListener('callError', (data) => {
+          if (S.engine !== 'native' || !S.callActive || !data) return;
+          const message = String(data.message || '语音服务异常');
+          if (data.fatal) {
+            fatalCall(message);
+            return;
+          }
+          setError(message);
+        }),
       ]);
     } catch (error) {
       S.listenersBound = false;
@@ -570,8 +646,95 @@
   // 通话控制
   // ---------------------------------------------------------------------------
 
+  /** 本机直连：VAD/ASR/LLM/TTS/播放全部由 Android 原生 NativeVoiceSession 完成。 */
+  async function startNativeCall() {
+    const epoch = ++S.epoch;
+    S.startBusy = true;
+    S.manualClose = false;
+    S.callActive = false;
+    S.view = 'call';
+    S.state = 'connecting';
+    S.sessionId = null;
+    S.history = [];
+    S.current = { user: '', assistant: '' };
+    S.turnId = null;
+    S.ttsEnded = false;
+    S.hasAudio = false;
+    S.playChain = Promise.resolve();
+    S.reconnectAttempts = 0;
+    S.muted = false;
+    S.speaker = true;
+    S.output = 'speaker';
+    S.headset = false;
+    S.error = '';
+    renderHistory();
+    scheduleTranscript();
+    render();
+
+    let plugin = null;
+    try {
+      plugin = getPlugin();
+      if (!plugin) throw new Error('原生语音插件不可用（需要在 Capacitor 壳内运行）');
+      await bindNativeEvents(plugin);
+      if (epoch !== S.epoch) return;
+      const permissions = await plugin.requestPermissions();
+      if (epoch !== S.epoch) return;
+      if (!permissions || permissions.microphone !== 'granted') {
+        throw new Error('未获得麦克风权限，请在系统设置中允许后重试');
+      }
+      stopVoiceFollow();
+      announcedVoice = readTtsVoice();
+      S.callActive = true;
+      startVoiceFollow();
+      const storedKey = readApiKey();
+      const mock = !storedKey || nativeMockRequested();
+      const nativeState = await plugin.startEmbedded({
+        apiKey: mock ? '' : storedKey,
+        voice: announcedVoice,
+        mock,
+      });
+      if (epoch !== S.epoch) {
+        try {
+          await plugin.stop();
+        } catch {
+          // ignore
+        }
+        return;
+      }
+      applyNativeState(nativeState);
+      if (nativeState && typeof nativeState.state === 'string' && STATE_TEXT[nativeState.state]) {
+        S.state = nativeState.state;
+      }
+      S.startBusy = false;
+      render();
+    } catch (error) {
+      if (epoch !== S.epoch) return;
+      stopVoiceFollow();
+      S.startBusy = false;
+      S.callActive = false;
+      S.state = 'idle';
+      S.view = 'setup';
+      if (plugin) {
+        try {
+          await plugin.stop();
+        } catch {
+          // ignore
+        }
+      }
+      if (epoch === S.epoch) {
+        S.error = friendlyError(error);
+        render();
+      }
+    }
+  }
+
   async function startCall() {
     if (S.startBusy) return;
+    S.engine = readEngine();
+    if (S.engine === 'native') {
+      await startNativeCall();
+      return;
+    }
     const epoch = ++S.epoch;
     S.startBusy = true;
     stopVoiceFollow();
@@ -755,6 +918,18 @@
   function interrupt() {
     if (!S.callActive) return;
     if (!(S.state === 'thinking' || S.state === 'speaking' || S.state === 'interrupted')) return;
+    if (S.engine === 'native') {
+      // 原生会话自己停止播放、关闭 HTTP、恢复采集并用原生定时器回到 listening。
+      S.turnId = null;
+      S.ttsEnded = false;
+      S.hasAudio = false;
+      S.playChain = Promise.resolve();
+      void nativeCall('interrupt').catch((error) => {
+        setError(friendlyError(error));
+        render();
+      });
+      return;
+    }
     sendControl({ type: 'interrupt' });
     S.turnId = null;
     S.ttsEnded = false;
@@ -794,6 +969,20 @@
     ui.start.textContent = S.startBusy ? '正在开始…' : '开始通话';
     ui.gateway.disabled = S.startBusy;
     if (document.activeElement !== ui.gateway) ui.gateway.value = S.gateway;
+
+    const nativeAvailable = canUseNativeEngine();
+    const selectedNative = S.engine === 'native' && nativeAvailable;
+    ui.btnEngineNative.disabled = !nativeAvailable;
+    ui.btnEngineNative.dataset.selected = String(selectedNative);
+    ui.btnEngineNative.setAttribute('aria-pressed', String(selectedNative));
+    ui.btnEngineGateway.dataset.selected = String(!selectedNative);
+    ui.btnEngineGateway.setAttribute('aria-pressed', String(!selectedNative));
+    ui.gatewayConfig.hidden = selectedNative;
+    ui.engineHint.textContent = selectedNative
+      ? '本机直连：VAD / ASR / LLM / TTS / 播放由 App 内置引擎直连 DeepSeek 云端，复用已保存的 API Key，不需要电脑网关。'
+      : nativeAvailable
+        ? '外部网关（调试）：连接电脑或服务器上的 /ws/voice-chat；切回本机直连即可脱离电脑独立通话。'
+        : '外部网关：当前环境没有 Android 本机引擎，使用下方 WebSocket 网关地址。';
 
     const canInterrupt = S.callActive && (S.state === 'thinking' || S.state === 'speaking');
     ui.btnMute.disabled = !S.callActive;
@@ -855,9 +1044,16 @@
         </div>
         <h2>和 DeepSeek 通话</h2>
         <p class="dsh-voice-desc">直接说话，停顿后会自动发送；DeepSeek 的回答会实时显示字幕并朗读。通话期间可以切换到后台或锁屏。</p>
-        <label class="dsh-voice-field-label" for="dsh-voice-gateway-input">语音网关 WebSocket 地址</label>
-        <input id="dsh-voice-gateway-input" class="dsh-voice-gateway" data-role="gateway" type="url" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="${DEFAULT_GATEWAY}" />
-        <p class="dsh-voice-gateway-hint">Android 真机可先执行 <code>adb reverse tcp:8787 tcp:8787</code>，默认地址即可直连电脑上的网关；也可填写局域网/公网 wss:// 地址。</p>
+        <div class="dsh-voice-engine" role="group" aria-label="通话引擎">
+          <button type="button" class="dsh-voice-engine-btn" data-role="engineNative" aria-pressed="true">本机直连</button>
+          <button type="button" class="dsh-voice-engine-btn" data-role="engineGateway" aria-pressed="false">外部网关</button>
+        </div>
+        <p class="dsh-voice-engine-hint" data-role="engineHint"></p>
+        <div class="dsh-voice-gateway-config" data-role="gatewayConfig">
+          <label class="dsh-voice-field-label" for="dsh-voice-gateway-input">语音网关 WebSocket 地址（仅外部网关模式）</label>
+          <input id="dsh-voice-gateway-input" class="dsh-voice-gateway" data-role="gateway" type="url" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="${DEFAULT_GATEWAY}" />
+          <p class="dsh-voice-gateway-hint">桌面调试：Android 真机可先执行 <code>adb reverse tcp:8787 tcp:8787</code>，默认地址即可直连电脑上的网关；也可填写局域网/公网 wss:// 地址。本机直连模式不需要这个地址。</p>
+        </div>
         <button type="button" class="dsh-voice-start" data-role="start">开始通话</button>
       </div>
 
@@ -929,11 +1125,28 @@
       btnCallNow: refs.callNow,
       btnSetup: refs.setup,
       btnCancel: refs.cancel,
+      btnEngineNative: refs.engineNative,
+      btnEngineGateway: refs.engineGateway,
+      engineHint: refs.engineHint,
+      gatewayConfig: refs.gatewayConfig,
     };
 
     ui.start.addEventListener('click', () => {
       S.error = '';
       void startCall();
+    });
+    ui.btnEngineNative.addEventListener('click', () => {
+      if (!canUseNativeEngine()) return;
+      S.engine = 'native';
+      saveEngine('native');
+      S.error = '';
+      render();
+    });
+    ui.btnEngineGateway.addEventListener('click', () => {
+      S.engine = 'gateway';
+      saveEngine('gateway');
+      S.error = '';
+      render();
     });
     ui.btnCallNow.addEventListener('click', () => {
       S.error = '';
@@ -995,13 +1208,61 @@
     render();
   }
 
+  async function syncNativeSnapshot() {
+    if (S.nativeSnapshotSyncing || S.startBusy) return;
+    if (readEngine() !== 'native') return;
+    const plugin = getPlugin();
+    if (!plugin || typeof plugin.getEmbeddedSnapshot !== 'function') return;
+    S.nativeSnapshotSyncing = true;
+    try {
+      const snap = await plugin.getEmbeddedSnapshot();
+      if (!snap) return;
+      if (!S.callActive) {
+        if (!snap.active) return;
+        // WebView 重载后接管原生仍在进行的通话（状态和字幕以原生快照为准）。
+        S.engine = 'native';
+        S.callActive = true;
+        S.startBusy = false;
+        S.view = 'call';
+        S.state = STATE_TEXT[snap.state] ? snap.state : 'listening';
+        S.current = { user: snap.userText || '', assistant: snap.assistantText || '' };
+        S.error = '';
+        applyNativeState(snap);
+        stopVoiceFollow();
+        announcedVoice = readTtsVoice();
+        startVoiceFollow();
+        if (!ui) buildOverlay();
+        ui.overlay.hidden = false;
+        render();
+        scheduleTranscript();
+        return;
+      }
+      if (S.engine !== 'native') return;
+      if (!snap.active) {
+        fatalCall(snap.fatalError || '语音通话已结束');
+        return;
+      }
+      if (STATE_TEXT[snap.state]) S.state = snap.state;
+      S.current = { user: snap.userText || '', assistant: snap.assistantText || '' };
+      applyNativeState(snap);
+      render();
+      scheduleTranscript();
+    } catch {
+      // 快照只是锁屏/WebView 挂起后的恢复兜底；失败时继续依赖事件流。
+    } finally {
+      S.nativeSnapshotSyncing = false;
+    }
+  }
+
   function openOverlay() {
     if (!ui) buildOverlay();
     S.error = '';
+    S.engine = readEngine();
     S.view = S.callActive || S.startBusy ? 'call' : 'sheet';
     ui.overlay.hidden = false;
     ui.gateway.value = S.gateway;
     render();
+    void syncNativeSnapshot();
   }
 
   function closeOverlayUi() {
@@ -1015,6 +1276,10 @@
 
   const install = () => {
     window.addEventListener('dsh:voice:open', openOverlay);
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) void syncNativeSnapshot();
+    });
+    void syncNativeSnapshot();
   };
 
   if (document.readyState === 'loading') {

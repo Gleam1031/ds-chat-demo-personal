@@ -14,7 +14,6 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.PowerManager;
-import android.util.Base64;
 import java.util.Arrays;
 import java.util.concurrent.LinkedBlockingQueue;
 
@@ -25,7 +24,7 @@ import java.util.concurrent.LinkedBlockingQueue;
 public class VoiceAudioEngine {
 
     public interface Listener {
-        void onAudioFrame(String base64Pcm, int sampleRate, int seq);
+        void onAudioFrame(byte[] pcm, int sampleRate, int seq);
 
         void onPlaybackDrained(String token);
 
@@ -347,7 +346,7 @@ public class VoiceAudioEngine {
                 int bytes = read - (read % 2);
                 if (bytes < 2) continue;
                 byte[] frame = Arrays.copyOf(buffer, bytes);
-                listener.onAudioFrame(Base64.encodeToString(frame, Base64.NO_WRAP), CAPTURE_SAMPLE_RATE, captureSeq++);
+                listener.onAudioFrame(frame, CAPTURE_SAMPLE_RATE, captureSeq++);
             }
         } catch (InterruptedException ignored) {
             Thread.currentThread().interrupt();
