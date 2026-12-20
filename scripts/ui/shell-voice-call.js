@@ -76,6 +76,13 @@
     interrupted: '已打断，继续聆听',
     reconnecting: '正在重连',
   };
+  const ROUTE_LABEL = {
+    speaker: '扬声器',
+    earpiece: '听筒',
+    headset: '耳机',
+    bluetooth: '蓝牙耳机',
+    usb: 'USB 耳机',
+  };
 
   let gateway = DEFAULT_GATEWAY;
   try {
@@ -990,10 +997,20 @@
     ui.btnMute.dataset.off = String(S.muted);
     ui.btnMute.setAttribute('aria-label', canInterrupt ? '打断' : S.muted ? '取消静音' : '静音');
 
+    const route = Object.prototype.hasOwnProperty.call(ROUTE_LABEL, S.output)
+      ? S.output
+      : S.speaker
+        ? 'speaker'
+        : 'earpiece';
+    const routeLabel = ROUTE_LABEL[route] || '扬声器';
     ui.btnSpeaker.disabled = !S.callActive;
-    ui.btnSpeaker.dataset.off = String(!S.speaker);
+    ui.btnSpeaker.dataset.off = 'false';
+    ui.btnSpeaker.dataset.route = route;
     ui.btnSpeaker.setAttribute('aria-pressed', String(S.speaker));
-    ui.btnSpeaker.setAttribute('aria-label', S.speaker ? '扬声器，点击切换到听筒' : '听筒，点击切换到扬声器');
+    ui.btnSpeaker.setAttribute(
+      'aria-label',
+      S.speaker ? '当前为扬声器，点击切换到耳机或听筒' : `当前为${routeLabel}，点击切换到扬声器`
+    );
 
     ui.btnEnd.disabled = !(S.callActive || S.startBusy || callView);
 
@@ -1086,9 +1103,11 @@
           <button type="button" class="dsh-voice-ctrl is-end" data-role="end" aria-label="结束通话">
             <svg class="dsh-voice-ico-end" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 9.2c-1.6 0-3.1.25-4.6.72v3.1c0 .39-.23.74-.56.9-.98.49-1.87 1.12-2.66 1.85-.18.18-.43.28-.7.28-.28 0-.53-.11-.71-.29L.29 13.4c-.18-.18-.29-.43-.29-.71 0-.28.11-.53.29-.71C3.34 9.1 7.46 7.3 12 7.3s8.66 1.8 11.71 4.68c.18.18.29.43.29.71 0 .28-.11.53-.29.71l-2.48 2.47c-.18.18-.43.29-.71.29-.27 0-.52-.11-.7-.28-.79-.74-1.69-1.36-2.67-1.85-.33-.16-.56-.5-.56-.9v-3.1c-1.5-.46-3-.71-4.6-.71Z" fill="currentColor"/></svg>
           </button>
-          <button type="button" class="dsh-voice-ctrl" data-role="speaker" data-off="false" aria-label="扬声器">
+          <button type="button" class="dsh-voice-ctrl" data-role="speaker" data-off="false" data-route="speaker" aria-label="扬声器">
             <svg class="dsh-voice-ico-speaker" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 9.4v5.2h3.6L12.8 18.6V5.4L7.6 9.4H4Z" fill="currentColor"/><path d="M15.8 9.2a4.1 4.1 0 0 1 0 5.6M18.2 6.8a7.6 7.6 0 0 1 0 10.4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
-            <svg class="dsh-voice-ico-slash" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6 6l12 12" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+            <svg class="dsh-voice-ico-bluetooth" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6.5 6.5l11 11L12 23V1l5.5 5.5-11 11" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <svg class="dsh-voice-ico-headset" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M3 18v-6a9 9 0 0 1 18 0v6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <svg class="dsh-voice-ico-earpiece" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6.6 4h2.7l1.4 3.7-1.9 1.6a12.2 12.2 0 0 0 5.4 5.4l1.6-1.9L19.5 14v2.7a2 2 0 0 1-2.1 1.9A16 16 0 0 1 4.5 6a2 2 0 0 1 2.1-2Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>
           </button>
         </div>
       </div>

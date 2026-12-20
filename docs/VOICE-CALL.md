@@ -1,6 +1,6 @@
 # 语音通话功能：探查、实施计划与联调记录
 
-> 日期：2026-12-16（2026-12-17 更新语音通话 UI；2026-12-18 接入 DeepSeek 官方语音；2026-12-20 Android 内嵌原生语音引擎）　设备：vivo V2444A（Android 15 / API 35，720×1608）　应用版本：v1.0.9（versionCode 109）
+> 日期：2026-12-16（2026-12-17 更新语音通话 UI；2026-12-18 接入 DeepSeek 官方语音；2026-12-20 Android 内嵌原生语音引擎；2026-12-21 修复连接蓝牙耳机时默认走扬声器）　设备：vivo V2444A（Android 15 / API 35，720×1608）　应用版本：v1.0.9（versionCode 109）
 > 接口契约见 [VOICE-CALL-PROTOCOL.md](./VOICE-CALL-PROTOCOL.md)；壳工程总体架构见 [ARCHITECTURE.md](./ARCHITECTURE.md)。
 
 | 入口操作表（输入栏「+」→ 语音通话） | 通话中：正在聆听 | 通话中：正在回答（字幕 + 原生播放） |
@@ -81,7 +81,7 @@ test/deepseek-audio.test.js  DeepSeek ASR/TTS 适配器请求与流式单测
 - `.../voice/VoiceAudioEngine.java`
   - 采集：`AudioRecord`（`VOICE_RECOGNITION`，16 kHz mono s16le，40 ms/帧）；Listener 直接交付 `byte[]` PCM，外部网关模式由插件 base64 给 Web，本机模式直接交给原生 VAD。半双工/静音时**释放** `AudioRecord`，恢复时**重建**（解决部分机型 `stop()` 后复用录音读到持续静音的问题）。
   - 播放：`AudioTrack`（`MODE_STREAM`、USAGE_VOICE_COMMUNICATION、SPEECH），队列+播放线程；`finishPlayback(token)` 等播放头追上写入帧数后发 `playbackDrained{token}`。
-  - 路由：API 31+ 通过 `getAvailableCommunicationDevices()` + `setCommunicationDevice()` 切扬声器/听筒/有线/蓝牙/USB，旧系统回退 `setSpeakerphoneOn()` + 蓝牙 SCO；`AudioDeviceCallback` 监听耳机插拔并重发路由；启动后 400 ms 再应用一次（规避首帧路由尚未就绪）。
+  - 路由：启动时优先选择可用的通话耳机（蓝牙 SCO/LE、有线、USB），没有通话耳机才默认扬声器；用户点右侧圆钮手动选择扬声器后，本次通话不再自动改道。API 31+ 通过 `getAvailableCommunicationDevices()` + `setCommunicationDevice()`，旧系统回退 `setSpeakerphoneOn()` + 蓝牙 SCO；`AudioDeviceCallback` 监听耳机插拔/中途连接并重发路由；启动后 400 ms 再应用一次（蓝牙 SCO 建链通常约 0.4 s，期间可能短暂落到听筒，随后由 `routeChange` 更新到蓝牙）。
   - 音频焦点（`AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE`）与丢失通知；`PARTIAL_WAKE_LOCK`。
 - `.../voice/VoiceVad.java`
   - Java 版能量 VAD，规则和 `server/voice-gateway/src/vad.js` 对齐：16 kHz / 20 ms 帧 / RMS ≥ 0.018、静音 800 ms 判停、最短 250 ms、最长 15 s、预录 300 ms；有 JUnit 单测。
@@ -115,7 +115,7 @@ test/deepseek-audio.test.js  DeepSeek ASR/TTS 适配器请求与流式单测
 - `scripts/ui/shell-voice-call.js`（壳层 IIFE，无构建依赖）：
   - 入口：输入栏右下角「+」展开的附件面板中的「语音通话」。该按钮由 chat-demo 的 `ChatInput` 派发 `dsh:voice:open` 事件，壳层监听后弹出微信式底部操作表；不再有悬浮电话按钮。
   - 入口操作表：全屏遮罩（背景模糊）+ 底部白色操作表「语音通话 / 设置通话 / 取消」。点「取消」或遮罩空白处关闭；点「语音通话」直接使用当前引擎开始通话；点「设置通话」进入设置页（顶部有返回与关闭按钮），可切换「本机直连 / 外部网关」并配置外部网关地址。Android 默认本机直连；桌面浏览器与未内嵌引擎的 iOS 默认/回退外部网关。
-  - 通话页（参考微信）：深绿色柔焦背景，上方白色圆角头像块 + “DeepSeek”，中间轻量字幕（只展示当前一轮，不再使用常驻卡片），下方「••• 正在聆听 / 正在思考 / 正在回答」状态，底部三个大圆钮：左（聆听时切换静音；思考/回答时变为打断）、中（红色挂断）、右（扬声器/听筒切换）。通话页没有顶栏。
+  - 通话页（参考微信）：深绿色柔焦背景，上方白色圆角头像块 + “DeepSeek”，中间轻量字幕（只展示当前一轮，不再使用常驻卡片），下方「••• 正在聆听 / 正在思考 / 正在回答」状态，底部三个大圆钮：左（聆听时切换静音；思考/回答时变为打断）、中（红色挂断）、右（扬声器 / 蓝牙耳机 / 有线耳机 / 听筒切换，按当前实际路由显示扬声器、蓝牙、耳机或听筒图标）。通话页没有顶栏。
   - 本机直连（Android 默认）：`startCall()` 判断 `dsh.voice.engine.v1`（默认 native）后走 `startNativeCall()`：从 `chat-demo:api-key` 读取 App 已保存的 DeepSeek key，从 `chat-demo:tts-voice` 读取当前音色，调用 `VoiceCall.startEmbedded()`；之后**不建立 WebSocket、不发送 PCM、由 WebView 只接收 `callState` / `caption` / `callError`** 并更新 UI。`interrupt()` 调原生 `interrupt()`，`toggleMute/toggleSpeaker` 仍走原生 `setMuted/setSpeaker`。锁屏恢复/页面重载时通过 `getEmbeddedSnapshot()` 用原生最终状态和字幕兜底同步。
   - 外部网关（调试保留）：`S.engine === 'gateway'` 时走原有 WebSocket 路径：连接/重连（最多 6 次，500 ms 起指数退避）、`start` 握手、PCM 上行、下行 TTS 推送原生有序队列、`turnId`/`token` 对齐、错误提示。`S.engine === 'gateway'` 时 `interrupt()` 发送 `interrupt` 并在原生停止播放 450 ms 后回 listening；本机模式的 interrupted→listening 定时由原生完成。
   - 状态机：`idle / connecting / listening / thinking / speaking / interrupted / reconnecting`；本机直连的半双工由原生 VAD/会话关闭/恢复采集，状态由原生 `callState` 推送（`thinking` 覆盖 ASR 与 LLM 阶段，收到首块 TTS 进入 `speaking`，原生 `playbackDrained` 后回 `listening`）；外部网关仍由 Web 响应 `asr_final/tts_end/playbackDrained`。
@@ -200,13 +200,13 @@ gradlew.bat :app:testDebugUnitTest
 | 步骤 | 结果 |
 |---|---|
 | 入口操作表 | 点「+」→「语音通话」后 `data-view=sheet`，显示三行「语音通话 / 设置通话 / 取消」与模糊遮罩；点「设置通话」→ `setup`，点返回回到 `sheet`；取消或点遮罩空白处关闭（`overlay.hidden=true`）；点「语音通话」→ `call` |
-| 操作表 → 设置通话 → 开始通话（撤销权限后重新授权） | 点「设置通话」可编辑网关并返回；点「语音通话」或设置页的「开始通话」后系统弹出「“DS Demo”请求使用麦克风」，点「使用应用时允许」后通话正常开始；`POST_NOTIFICATIONS` 随后也变为 granted；状态进入 `listening`，`getState()` 返回 `running:true, captureEnabled:true, speaker:true` |
+| 操作表 → 设置通话 → 开始通话（撤销权限后重新授权） | 点「设置通话」可编辑网关并返回；点「语音通话」或设置页的「开始通话」后系统弹出「“DS Demo”请求使用麦克风」，点「使用应用时允许」后通话正常开始；`POST_NOTIFICATIONS` 随后也变为 granted；状态进入 `listening`，`getState()` 返回 `running:true, captureEnabled:true`；**未连接通话耳机时** `speaker:true`，连接蓝牙/有线通话耳机时默认 `speaker:false` 且 `output` 为对应耳机路由 |
 | 原生采集与自动判停 | 网关持续收到 40 ms PCM 帧（调试日志约 25 帧/秒）；对着电脑播放的语音/测试音，服务端 VAD 输出 `speech-start` / `speech-end`，并完成 `asr_final → llm_delta → tts_audio_chunk → tts_end`；App 字幕显示 mock ASR 文本和流式回复 |
 | DeepSeek 真实服务 | `.env` 自动加载后 `/health` 的 providers 为 `deepseek/deepseek/deepseek`。直接调用：TTS 生成 2.9 秒中文语音（24 kHz PCM），降采样到 16 kHz 后 ASR 还原文本与原文一致；LLM 返回“网关正常”。再通过 WebSocket 注入 TTS 生成的 3.4 秒中文语音（16 kHz PCM，VAD 判停）：网关返回 `asr_final`（文本一致）→ `llm_delta`（完整答复）→ `tts_audio_chunk` 共 299,520 字节 → `tts_end`。App 真机使用默认网关连上真实网关后进入 `listening`，结束后前台服务停止。真实调用产生少量 API 用量 |
 | 音色跟随自动朗读设置 | 将 App 的 `chat-demo:tts-voice` 设为 `stella` 后发起通话，网关日志显示 `start ... voice=stella`；通话中改为 `tide`，约 1 秒后网关日志出现 `voice=tide`；挂断后连接关闭。单元测试覆盖 `start.voice`、`set_voice` 对 DeepSeek TTS 的传递以及非法音色回退 |
 | 半双工时序（合成 PCM 注入经 Capacitor native bridge，仅在测试脚本中） | 观测到 `listening(0ms) → thinking(≈740ms) → speaking(≈990–2664ms) → listening(≈4200ms 播放排空后)`；助手字幕完整；native `playbackDrained{token}` 与 `turnId` 对齐 |
 | TTS 播放 | mock TTS 约 20–29 个 100 ms 块；`speaking` 持续到音频排空才回 `listening`；原生 `AudioTrack` 走通信用途流式播放，不是 `<audio>` |
-| 扬声器切换 | 点击右侧圆钮：`setSpeaker(false)` → `speaker:false`，圆钮 `data-off=true`、aria-label 变为「听筒」；再点恢复白色/扬声器；日志路由在 `bluetooth`（测试机当时连着蓝牙）与 `speaker` 间切换；新 UI 不显示路由/meta 文本，只保留图标状态 |
+| 路由切换 | 右侧圆钮按当前实际路由显示图标（扬声器 / 蓝牙 / 耳机 / 听筒），aria-label 告知当前路由及点击后的切换目标；连接蓝牙耳机时启动通话默认 `speaker:false` / `output:bluetooth`，不会再默认外放。点右侧圆钮可手动切到扬声器（会写入 `speakerPinned`，本次通话不再自动改道）。2026-12-21 蓝牙回归验证遵守“集体宿舍不走扬声器”，未做手动切扬声器的放音测试 |
 | 静音/取消静音 | 聆听时左侧圆钮显示麦克风；点击后 `muted:true`，`data-off=true` 显示斜杠；再点恢复 `muted:false`。思考/回答时该钮变为打断，不再提供静音（半双工采集已关闭） |
 | 手动打断 | 在 `thinking` / `speaking` 时左侧圆钮变为方块（aria-label=打断）：客户端发送 `interrupt`、原生停止播放；UI `speaking → interrupted → listening`（约 450 ms），随后圆钮恢复麦克风与当前静音状态；网关日志 `turn=<id> interrupted` |
 | 通话画面 | 360×724 视口下：头像块 94×94、名称 DeepSeek、状态「••• 正在聆听/思考/回答」、三个 64px 圆钮（麦克风 / 红色挂断 / 扬声器）正常渲染，通话页无顶栏；当前一轮用户/助手字幕居中显示（无字幕时留空），历史轮次不展示 |
@@ -245,7 +245,7 @@ gradlew.bat :app:testDebugUnitTest
 1. 构建并安装 APK：`node scripts/build-android.mjs` → `adb install -r DS-Demo-v1.0.9.apk`（或当前版本文件名）。
 2. 在 App 中填好 DeepSeek API key（设置），确认系统已授予麦克风权限；不需要启动 `server/voice-gateway`，也不需要 `adb reverse`。
 3. 点输入栏右下角「+」→「语音通话」→「设置通话」确认选中「本机直连」→ 返回点「语音通话」或点「开始通话」；对着手机说话，停顿约 0.8 秒后由原生 VAD 判停并直接请求 DeepSeek 云端。
-4. 观察通话页状态/字幕与 `adb logcat -s DSVoiceNative:I`；聆听时点左侧圆钮静音，思考/回答时点左侧圆钮打断，右侧圆钮切换扬声器/听筒，中间红色按钮结束。
+4. 观察通话页状态/字幕与 `adb logcat -s DSVoiceNative:I`；聆听时点左侧圆钮静音，思考/回答时点左侧圆钮打断，右侧圆钮切换扬声器/蓝牙耳机/有线耳机/听筒，中间红色按钮结束。
 5. 锁屏测试可 `adb shell input keyevent 26` 后观察 `dumpsys power`、logcat 中原生 ASR/LLM/TTS/playback drained；解锁后 Web UI 会通过 `getEmbeddedSnapshot()` 恢复最终状态/字幕。
 
 **外部网关 / 桌面调试（可选，仍保留）**
@@ -255,6 +255,21 @@ gradlew.bat :app:testDebugUnitTest
 3. 观察界面状态与网关日志；控制按钮行为与本机直连一致。切回「本机直连」会重新使用 App 内嵌引擎，不再需要电脑。
 
 > 说明：上述 5.2 早期的外部网关/脚本化网关用例说明了内嵌前各阶段的验证；本轮 5.3 是 Android 内嵌引擎的独立真机结果。两者都不要在正式环境使用调试注入或明文网关。
+
+### 5.5 蓝牙耳机默认路由回归（2026-12-21）
+
+**原因**：`VoiceAudioEngine.start()` 把 `speakerOn` 固定重置为 `true`，`applyRoute()` 于是优先调用 `setCommunicationDevice(TYPE_BUILTIN_SPEAKER)`，即使蓝牙通话耳机已连接也默认外放。
+
+**修复**：启动时先检测是否有可用通话耳机（API 31+ 查 `getAvailableCommunicationDevices()`；包含蓝牙 SCO/BLE、有线、USB），有则 `speakerOn=false` 并选耳机，没有才扬声器；用户手动点击右侧圆钮后记录 `speakerPinned`，本次通话不再自动改道；`AudioDeviceCallback` 在通话中连接/断开耳机时自动重路由。Web UI 的右侧圆钮同时改为按实际路由显示扬声器/蓝牙/耳机/听筒图标与 aria-label。
+
+**验证环境**：vivo V2444A（Android 15 / API 35），小米 Air3 SE 蓝牙耳机已连接（A2DP + HFP/SCO），v1.0.9 debug APK。出于集体宿舍“不得走扬声器”的要求，本轮没有播放任何可听音频：临时切到外部网关 + 不发送 TTS 的本地 mock 网关，只启动通话、检查路由并触发无 TTS 的 `thinking`（采集关闭）状态；全程未点扬声器按钮。结束后恢复 `dsh.voice.engine.v1=native` 和默认网关 `ws://127.0.0.1:8787/ws/voice-chat`。
+
+| 观察项 | 结果 |
+|---|---|
+| 启动通话（连接蓝牙耳机） | `VoiceCall.getState()` 返回 `speaker:false, output:"bluetooth", headset:true`；`dumpsys audio` 的 Active communication device 为 `type:bt_sco`（`name:Xiaomi Air3 SE`） |
+| 路由稳定过程 | `routeChange` 先短暂到达 `earpiece`，约 0.4 s 后到达 `bluetooth`；UI 右侧圆钮最终 `data-route=bluetooth`、aria-label「当前为蓝牙耳机，点击切换到扬声器」 |
+| 进入思考（采集关闭、无 TTS） | `captureEnabled:false` 后仍为 `speaker:false, output:"bluetooth"`；无 `speaker` 路由事件，未发生外放 |
+| 引擎模式覆盖 | 本轮为无放音验证走外部网关；启动内嵌模式和外部模式共用同一个 `VoiceAudioEngine.start()/applyRoute()`，默认路由逻辑一致。后续涉及 TTS 放音的测试仍会先确认蓝牙路由，全程不使用扬声器 |
 
 ## 6. 已知限制
 
@@ -266,7 +281,7 @@ gradlew.bat :app:testDebugUnitTest
 6. **TTS 延迟**：LLM 全文生成完才开始合成（句级流式 TTS 未做），mock 可接受，生产体验会偏慢。
 7. **安全**：本机直连的 DeepSeek 请求走 HTTPS（`https://api.deepseek.com`），API key 由 WebView 从 App 已保存的设置读取后经 Capacitor 桥传入原生会话内存，不写入原生磁盘、不打印日志；没有硬编码密钥。Debug 构建的 `debugSetSyntheticInput/debugInjectAudio` 在 Release 构建拒绝。外部网关仍是开发级：无鉴权、无 TLS 终止、无速率限制；Android 开发构建开启 cleartext + WebView mixed-content，iOS ATS 放行。若启用外部网关，生产必须改 `wss://`、加 token 校验、收敛 ATS/cleartext。
 8. **会话上下文仅在内存**：原生内嵌每次通话新建 `NativeVoiceSession`，只保留最近 24 条消息（12 轮），挂断即释放，不跨通话持久化；外部网关进程重启/30 分钟过期后同样丢失。原生内嵌目前只实现 DeepSeek 官方 ASR/LLM/TTS 与 mock；OpenAI 兼容 provider 仍仅外部网关支持。mock TTS 是提示音而非真实语音；mock ASR 是固定演示台词（不识别真实说话内容）。
-9. **Android 蓝牙路由**：测试机连接蓝牙时，初始 `setCommunicationDevice(speaker)` 时序可能短暂仍走蓝牙，已加 400 ms 重应用 + 路由变更回调；极端厂商 ROM 行为仍需验证。`VOICE_RECOGNITION` 在部分机型可能与系统通话音质/通路不同，当前以 ASR 可用性优先。
+9. **Android 蓝牙路由**：已修复“蓝牙通话耳机连接后启动通话仍默认走扬声器”的问题——`VoiceAudioEngine.start()` 现在检测到可用的通话耳机（蓝牙 SCO/LE、有线、USB）时默认 `speakerOn=false` 并路由到耳机，只有没有通话耳机时才默认扬声器；用户手动点扬声器后本次通话不再自动改道，通话中途连接/断开耳机也会自动重路由。蓝牙 SCO 建链通常约 0.4 s，期间可能短暂落到听筒。仅支持 A2DP、不支持 HFP/SCO 的蓝牙设备无法作为通话输入输出路由，会按“无通话耳机”处理；极端厂商 ROM 行为仍需验证。`VOICE_RECOGNITION` 在部分机型可能与系统通话音质/通路不同，当前以 ASR 可用性优先。
 10. **Android 后台被厂商杀进程**：依赖麦克风 FGS + partial wake lock，但未处理电池优化白名单/自启动；vivo 等 ROM 在极端省电下仍可能终止。
 11. **iOS 麦克风权限文案与本地网络提示**已配置；首启引导与设置页没有语音通话开关，入口只在输入栏「+」附件面板里（未请求新增设置项）。
 12. **版本与发布**：当前构建版本为 1.0.9 / 109（由 v1.0.9 发布提交确定）；本轮未再升版。原生内嵌引擎对 DeepSeek 接口的认证、余额/限流错误以非致命 `callError` 返回 UI（进入下一次聆听），不会自动切换 mock 或自动重试同一轮；原生模式没有 WebSocket 重连状态机（每轮独立 HTTPS 请求）。

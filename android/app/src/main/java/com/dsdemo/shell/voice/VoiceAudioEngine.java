@@ -59,6 +59,8 @@ public class VoiceAudioEngine {
     private volatile boolean captureEnabled = true;
     private volatile boolean muted = false;
     private volatile boolean speakerOn = true;
+    /** 用户在本通电话中手动选择过扬声器/耳机；为 true 时不再因设备变化自动改道（否则蓝牙连接后自动走耳机）。 */
+    private volatile boolean speakerPinned = false;
     private volatile boolean interrupted = false;
     private boolean finishRequested = false;
     private String finishToken = "";
@@ -134,7 +136,10 @@ public class VoiceAudioEngine {
             captureEnabled = true;
             muted = false;
             interrupted = false;
-            speakerOn = true;
+            // 有可用的通话耳机（蓝牙 SCO/LE、有线或 USB）时默认走耳机，避免插着耳机却外放；
+            // 没有耳机才默认扬声器。用户点右侧圆钮可手动切到扬声器。
+            speakerPinned = false;
+            speakerOn = !hasCommunicationHeadset();
             captureSeq = 0;
             playbackQueue.clear();
             framesWritten = 0;
@@ -232,6 +237,7 @@ public class VoiceAudioEngine {
     public void setSpeaker(boolean enabled) {
         synchronized (routeLock) {
             speakerOn = enabled;
+            speakerPinned = true;
             applyRoute();
         }
         emitRoute();
@@ -484,7 +490,13 @@ public class VoiceAudioEngine {
 
     private void rerouteAndNotify() {
         synchronized (routeLock) {
-            if (running) applyRoute();
+            if (running) {
+                // 通话中途才连上耳机时也自动切到耳机；用户手动选择过路线时不干预。
+                if (!speakerPinned && speakerOn && hasCommunicationHeadset()) {
+                    speakerOn = false;
+                }
+                applyRoute();
+            }
         }
         emitRoute();
     }
@@ -560,6 +572,17 @@ public class VoiceAudioEngine {
             if (device != null) return device;
         }
         return null;
+    }
+
+    /** 是否存在可走通话路由的耳机（优先用于默认路由判断）。 */
+    private boolean hasCommunicationHeadset() {
+        return findCommunicationDevice(new int[] {
+            AudioDeviceInfo.TYPE_WIRED_HEADSET,
+            AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
+            AudioDeviceInfo.TYPE_BLUETOOTH_SCO,
+            AudioDeviceInfo.TYPE_BLE_HEADSET,
+            AudioDeviceInfo.TYPE_USB_HEADSET,
+        }) != null;
     }
 
     private AudioDeviceInfo findHeadsetDevice() {

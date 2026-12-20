@@ -151,7 +151,8 @@ Web 层 shell-voice-call.js：通话 UI、静音/扬声器/打断按钮、音色
   · 服务端 VAD + mock/DeepSeek/OpenAI 兼容 providers；iOS 目前仍走此模式
 ```
 
-- 原「+ → 语音通话」操作表、微信式通话页、三个圆钮、音色跟随、静音、扬声器/听筒、手动打断、半双工与前台服务/锁屏交互保持不变；`设置通话` 页新增「本机直连 / 外部网关」切换，Android 默认本机直连。
+- 原「+ → 语音通话」操作表、微信式通话页、三个圆钮、音色跟随、静音、扬声器/蓝牙耳机/耳机/听筒、手动打断、半双工与前台服务/锁屏交互保持不变；`设置通话` 页新增「本机直连 / 外部网关」切换，Android 默认本机直连。
+- 音频路由：启动时优先可用通话耳机（蓝牙 SCO/LE、有线、USB），没有通话耳机才默认扬声器；用户手动点右侧圆钮选扬声器后本次通话不再自动改道；通话中耳机连接/断开由 `AudioDeviceCallback` 重新路由。右侧圆钮按实际路由显示扬声器/蓝牙/耳机/听筒图标。
 - 本机直连：VAD 判停后原生关闭采集（半双工）；ASR/LLM/TTS 失败为可恢复错误并回 listening；思考/回答时左侧圆钮调 `interrupt()`，原生取消 HTTP、停止 AudioTrack、450 ms 后回 listening；TTS 流完成后等 AudioTrack 排空再恢复采集。原生细节与真机结果见 [VOICE-CALL.md](./VOICE-CALL.md) 3.2、5.3。
 - 外部网关调试：上行 16 kHz mono s16le、40 ms/帧 base64；下行 24 kHz mono s16le；`asr_final`/`interrupt`/`tts_end`、`playbackDrained{token}` 与 `start.voice`/`set_voice` 协议不变。网关 `.env` 真实 DeepSeek/OpenAI 兼容配置仍可用。
 - 文本聊天不受影响：变更只在 voice 原生包、壳层 voice UI 与其资源注入；未改 chat-demo 源码/patch 或上游构建。

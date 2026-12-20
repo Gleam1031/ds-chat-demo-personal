@@ -554,9 +554,48 @@
   height: 30px;
 }
 
+.dsh-voice-ctrl .dsh-voice-ico-bluetooth {
+  width: 25px;
+  height: 25px;
+}
+
+.dsh-voice-ctrl .dsh-voice-ico-headset {
+  width: 28px;
+  height: 28px;
+}
+
+.dsh-voice-ctrl .dsh-voice-ico-earpiece {
+  width: 27px;
+  height: 27px;
+}
+
 .dsh-voice-ico-interrupt,
-.dsh-voice-ico-slash {
+.dsh-voice-ico-slash,
+.dsh-voice-ico-bluetooth,
+.dsh-voice-ico-headset,
+.dsh-voice-ico-earpiece {
   display: none;
+}
+
+/* 右侧圆钮同时是扬声器/耳机/听筒三种路由的切换键，图标跟当前实际路由变化 */
+.dsh-voice-ctrl[data-route="bluetooth"] .dsh-voice-ico-speaker,
+.dsh-voice-ctrl[data-route="headset"] .dsh-voice-ico-speaker,
+.dsh-voice-ctrl[data-route="usb"] .dsh-voice-ico-speaker,
+.dsh-voice-ctrl[data-route="earpiece"] .dsh-voice-ico-speaker {
+  display: none;
+}
+
+.dsh-voice-ctrl[data-route="bluetooth"] .dsh-voice-ico-bluetooth {
+  display: block;
+}
+
+.dsh-voice-ctrl[data-route="headset"] .dsh-voice-ico-headset,
+.dsh-voice-ctrl[data-route="usb"] .dsh-voice-ico-headset {
+  display: block;
+}
+
+.dsh-voice-ctrl[data-route="earpiece"] .dsh-voice-ico-earpiece {
+  display: block;
 }
 
 .dsh-voice-ctrl[data-off="true"] {
