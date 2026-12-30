@@ -1,7 +1,9 @@
 # DS Demo —— DeepSeek 原生壳 App（Capacitor）
 
-> ## ⬇️ 最新版下载：[**DS-Demo-v1.0.9.apk**](https://github.com/Gleam1031/ds-chat-demo-personal/releases/download/v1.0.9/DS-Demo-v1.0.9.apk)
-> 6.21 MB · Android 7.0+（minSdk 24）· versionCode 109 —— **1.0.10 前瞻内测版**：新增**语音通话**、**微信式附件面板**（拍摄 / 相册 / 语音通话 / 文件）
+> ## ⬇️ 最新稳定版下载：[**DS-Demo-v1.0.9.apk**](https://github.com/Gleam1031/ds-chat-demo-personal/releases/download/v1.0.9/DS-Demo-v1.0.9.apk)
+> 6.21 MB · Android 7.0+（minSdk 24）· versionCode 109 —— 新增**语音通话**、**微信式附件面板**（拍摄 / 相册 / 语音通话 / 文件）
+>
+> 🧪 **1.0.10 前瞻内测**：[DS-Demo-v1.0.10-preview.apk](https://github.com/Gleam1031/ds-chat-demo-personal/releases/tag/v1.0.10-preview)（硅基流动提供商、朗读变调；尝鲜用，追求稳定请用上面那版）
 >
 > 覆盖安装即可升级，聊天记录 / API Key / 个性化设置都会保留。
 
@@ -9,7 +11,8 @@
 
 | 版本 | 说明 | 下载 |
 | --- | --- | --- |
-| **v1.0.9**（最新 · 1.0.10 前瞻内测） | 新增**语音通话**（半双工，Android 已内嵌原生引擎**直连 DeepSeek、无需网关**；实时字幕、可打断、扬声器/听筒切换、耳机自动走耳机路由）、**微信式附件面板**（拍摄 / 相册 / 语音通话 / 文件，新增相册）与常驻发送键；设置页布局整理 | [**DS-Demo-v1.0.9.apk**](https://github.com/Gleam1031/ds-chat-demo-personal/releases/download/v1.0.9/DS-Demo-v1.0.9.apk) |
+| **v1.0.9**（最新 · 标准版） | 新增**语音通话**（半双工，Android 已内嵌原生引擎**直连 DeepSeek、无需网关**；实时字幕、可打断、扬声器/听筒切换、耳机自动走耳机路由）、**微信式附件面板**（拍摄 / 相册 / 语音通话 / 文件，新增相册）与常驻发送键；设置页布局整理 | [**DS-Demo-v1.0.9.apk**](https://github.com/Gleam1031/ds-chat-demo-personal/releases/download/v1.0.9/DS-Demo-v1.0.9.apk) |
+| v1.0.10（🧪 前瞻内测） | 在 v1.0.9 基础上预览 **1.0.10** 新功能：**硅基流动（SiliconFlow）模型提供商**（控制台里配置 Key 并换模型）、**朗读变调**（±6 半音）；内部版本号仍为 109 | [DS-Demo-v1.0.10-preview.apk](https://github.com/Gleam1031/ds-chat-demo-personal/releases/download/v1.0.10-preview/DS-Demo-v1.0.10-preview.apk) |
 | v1.0.8 | 修复**超长上下文卡顿**：消息列表窗口化（开头 + 最近 64 轮常驻，向上滚动分块展开）、去掉 `.frame` 上的 `:has()` 与自定义属性（打字 110–160ms → 0–1ms）；思考链默认折叠、单击任意位置折叠（长按复制不误触） | [DS-Demo-v1.0.8.apk](https://github.com/Gleam1031/ds-chat-demo-personal/releases/download/v1.0.8/DS-Demo-v1.0.8.apk) |
 | v1.0.7 | **仪表盘**（Token 总用量 / 上下文占比 / 本会话金额）、**上下文压缩键**（把早期轮次压成摘要，可撤销）、**代码优化补丁**（会话列表窗口化、避免强制重排、修复顶栏遮挡与启动灰屏）、思政模式 | [DS-Demo-v1.0.7.apk](https://github.com/Gleam1031/ds-chat-demo-personal/releases/download/v1.0.7/DS-Demo-v1.0.7.apk) |
 | v1.0.6 | 新增「UI 美化」页（壁纸 + 透明聊天框，总开关直接放在通用设置行）、「系统提示词」可折叠（保存后自动收起） | [DS-Demo-v1.0.6.apk](https://github.com/Gleam1031/ds-chat-demo-personal/releases/download/v1.0.6/DS-Demo-v1.0.6.apk) |
