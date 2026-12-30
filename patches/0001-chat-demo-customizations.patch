@@ -552,31 +552,73 @@ index c4594f8..b329c36 100644
 +  }
 +}
 diff --git a/src/components/chatInput/ChatInput.module.css.d.ts b/src/components/chatInput/ChatInput.module.css.d.ts
-index 528913c..acc57fd 100644
+index 528913c..a6020b9 100644
 --- a/src/components/chatInput/ChatInput.module.css.d.ts
 +++ b/src/components/chatInput/ChatInput.module.css.d.ts
-@@ -20,6 +20,16 @@ declare const styles: {
-   readonly "right": string;
-   readonly "sendButton": string;
-   readonly "disabled": string;
-+  readonly "inputRoot": string;
-+  readonly "composerWrap": string;
-+  readonly "composerWrapOpen": string;
-+  readonly "attachPanelWrap": string;
-+  readonly "attachPanelOpen": string;
-+  readonly "attachPanel": string;
-+  readonly "attachGrid": string;
-+  readonly "attachItem": string;
-+  readonly "attachIcon": string;
-+  readonly "attachLabel": string;
- };
- export = styles;
- 
+@@ -1,25 +1,34 @@
+ declare const styles: {
+-  readonly "wrapper": string;
+-  readonly "session": string;
+-  readonly "home": string;
+-  readonly "attachments": string;
+-  readonly "attachment": string;
+-  readonly "remove": string;
+-  readonly "uploading": string;
+-  readonly "spin": string;
+-  readonly "failed": string;
+-  readonly "textareaWrapper": string;
+-  readonly "textarea": string;
+-  readonly "mirror": string;
+-  readonly "functionRow": string;
+-  readonly "toggles": string;
+-  readonly "collapsedToggles": string;
+-  readonly "toggleLabel": string;
+-  readonly "toggle": string;
+-  readonly "selected": string;
+-  readonly "right": string;
+-  readonly "sendButton": string;
+-  readonly "disabled": string;
+-};
+-export = styles;
+-
++  readonly wrapper: string
++  readonly session: string
++  readonly home: string
++  readonly attachments: string
++  readonly attachment: string
++  readonly remove: string
++  readonly uploading: string
++  readonly spin: string
++  readonly failed: string
++  readonly textareaWrapper: string
++  readonly textarea: string
++  readonly mirror: string
++  readonly functionRow: string
++  readonly toggles: string
++  readonly collapsedToggles: string
++  readonly toggleLabel: string
++  readonly toggle: string
++  readonly selected: string
++  readonly right: string
++  readonly sendButton: string
++  readonly disabled: string
++  readonly inputRoot: string
++  readonly composerWrap: string
++  readonly composerWrapOpen: string
++  readonly attachPanelWrap: string
++  readonly attachPanelOpen: string
++  readonly attachPanel: string
++  readonly attachGrid: string
++  readonly attachItem: string
++  readonly attachIcon: string
++  readonly attachLabel: string
++}
++export = styles
 diff --git a/src/components/chatInput/ChatInput.tsx b/src/components/chatInput/ChatInput.tsx
-index 7a66a71..2867fd6 100644
+index 7a66a71..cbfeb42 100644
 --- a/src/components/chatInput/ChatInput.tsx
 +++ b/src/components/chatInput/ChatInput.tsx
-@@ -1,8 +1,12 @@
+@@ -1,13 +1,18 @@
  import clsx from 'clsx'
 -import { memo, useCallback, useEffect, useLayoutEffect, useRef } from 'react'
 +import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
@@ -590,7 +632,13 @@ index 7a66a71..2867fd6 100644
    IconSendOutline16,
    IconStopFill16,
    IconThinkOutline14,
-@@ -22,6 +26,7 @@ import {
+ } from '../base/icons.js'
+ import { setSearch, setThinking, useSettings } from '../../services/settings.js'
++import { getSiliconflowDisplayLabel } from '../../services/siliconflow.js'
+ import { useIsMobile } from '../../app/viewport.js'
+ import { sendMessage, stopReply, useChatStore } from '../../services/chat/store.js'
+ import {
+@@ -22,6 +27,7 @@ import {
  } from '../../services/chat/drafts.js'
  import { stopReadAloud } from '../../services/speech/readAloud.js'
  import { IconButton } from '../base/IconButton.js'
@@ -598,7 +646,7 @@ index 7a66a71..2867fd6 100644
  import { Tooltip } from '../base/Tooltip.js'
  import { ensureApiKey } from '../settings/settingsDialogState.js'
  import { DragMask, useFileDrop } from './DragMask.js'
-@@ -34,6 +39,9 @@ import { Spectrum } from './Spectrum.js'
+@@ -34,6 +40,9 @@ import { Spectrum } from './Spectrum.js'
  import { useTranslate } from '../../i18n/index.js'
  import styles from './ChatInput.module.css'
  
@@ -608,9 +656,12 @@ index 7a66a71..2867fd6 100644
  /** 输入框：自适应高度的文本框 + 文件 + 深度思考与智能搜索开关 + 语音输入 + 发送 / 停止 */
  export const ChatInput = memo(function ChatInput({ sessionId }: { sessionId: string | null }) {
    // 切换目标时释放录音、转写和 DOM 状态；文字与附件由草稿服务保留。
-@@ -54,8 +62,40 @@ const Input = ({ sessionId }: { sessionId: string | null }) => {
+@@ -53,9 +62,55 @@ const Input = ({ sessionId }: { sessionId: string | null }) => {
+   const importingHistory = useChatStore((state) => state.importingHistory)
    const isMobile = useIsMobile()
    const search = useSettings((state) => state.search)
++  const provider = useSettings((state) => state.provider)
++  const siliconflowModel = useSettings((state) => state.siliconflowModel)
    const fileInputRef = useRef<HTMLInputElement>(null)
 +  /** 拍照：单独的 input 带 capture，点击直接唤起系统相机 */
 +  const cameraInputRef = useRef<HTMLInputElement>(null)
@@ -622,8 +673,20 @@ index 7a66a71..2867fd6 100644
 +  const attachPanelRef = useRef<HTMLDivElement>(null)
 +  const [plusOpen, setPlusOpen] = useState(false)
 +
++  const thinkingLabel =
++    provider === 'siliconflow'
++      ? (getSiliconflowDisplayLabel(siliconflowModel, thinking) ?? t('thinkingSwitch'))
++      : t('thinkingSwitch')
++
 +  // 点输入框外的消息区域收起「+」面板
 +  useDismiss(plusOpen, [inputRootRef], () => setPlusOpen(false))
++
++  // 切到不支持附件的来源时，收起已经打开的附件面板
++  useEffect(() => {
++    if (provider !== 'deepseek') {
++      setPlusOpen(false)
++    }
++  }, [provider])
 +
 +  // 面板固定贴在视口底部，打开时只上移输入栏本身（transform），不改变页面布局，
 +  // 也不写 <html> 属性（避免整棵长会话 DOM 重算样式）。这里先量一次面板高度算上移距离。
@@ -649,15 +712,71 @@ index 7a66a71..2867fd6 100644
  
    useLayoutEffect(() => {
      const toggles = togglesRef.current
-@@ -133,6 +173,7 @@ const Input = ({ sessionId }: { sessionId: string | null }) => {
-   const canSend = !importingHistory && !streaming && voice.status === 'idle' && draftReady
+@@ -72,10 +127,17 @@ const Input = ({ sessionId }: { sessionId: string | null }) => {
+     const observer = new ResizeObserver(updateLabels)
+     observer.observe(toggles)
+     return () => observer.disconnect()
+-  }, [t])
++  }, [t, provider, thinking, siliconflowModel])
+ 
+   const acceptFiles = (files: File[]) => {
+-    if (files.length === 0 || useChatStore.getState().importingHistory || !ensureApiKey()) {
++    if (files.length === 0) {
++      return
++    }
++    if (provider !== 'deepseek') {
++      showToast(t('sourceUnsupported'))
++      return
++    }
++    if (useChatStore.getState().importingHistory || !ensureApiKey()) {
+       return
+     }
+     const error = addDraftFiles(sessionId, files, useSettings.getState().apiKey ?? '')
+@@ -85,11 +147,15 @@ const Input = ({ sessionId }: { sessionId: string | null }) => {
+   }
+   const retryFile = useCallback(
+     (id: string) => {
++      if (provider !== 'deepseek') {
++        showToast(t('sourceUnsupported'))
++        return
++      }
+       if (!useChatStore.getState().importingHistory && ensureApiKey()) {
+         retryDraftAttachment(sessionId, id, useSettings.getState().apiKey ?? '')
+       }
+     },
+-    [sessionId]
++    [provider, sessionId, t]
+   )
+   const removeFile = useCallback(
+     (id: string) => {
+@@ -125,14 +191,25 @@ const Input = ({ sessionId }: { sessionId: string | null }) => {
+       }),
+     [cancelVoice]
+   )
++  useEffect(() => {
++    if (provider !== 'deepseek') {
++      cancelVoice()
++    }
++  }, [cancelVoice, provider])
+ 
+   // 移动端录音时用频谱替代输入框内容
+   const recording = voice.status === 'recording'
+ 
+   // 排队、上传中或上传失败的附件都留在输入框，全部上传成功后才能发送
+-  const canSend = !importingHistory && !streaming && voice.status === 'idle' && draftReady
++  const canSend =
++    !importingHistory &&
++    !streaming &&
++    voice.status === 'idle' &&
++    draftReady &&
++    (provider === 'deepseek' || attachments.length === 0)
  
    const send = () => {
 +    setPlusOpen(false)
      if (
        useChatStore.getState().importingHistory ||
        voice.status !== 'idle' ||
-@@ -152,140 +193,265 @@ const Input = ({ sessionId }: { sessionId: string | null }) => {
+@@ -152,140 +229,281 @@ const Input = ({ sessionId }: { sessionId: string | null }) => {
      }
    }
  
@@ -790,54 +909,70 @@ index 7a66a71..2867fd6 100644
 +            </div>
 +          </div>
 +          <div className={styles.functionRow}>
-+            {/* 深度思考 / 智能搜索开关，tooltip 在按钮上方 */}
++            {/* 深度思考 / 智能搜索开关；招魂模式用当前实际模型名替换思考标签 */}
 +            <div ref={togglesRef} className={styles.toggles}>
 +              <Tooltip content={t('deactivatedThinkTooltip')}>
 +                <button
 +                  type="button"
 +                  className={clsx(styles.toggle, thinking && styles.selected)}
-+                  aria-label={t('thinkingSwitch')}
++                  aria-label={
++                    provider === 'siliconflow'
++                      ? `${t('thinkingSwitch')} · ${thinkingLabel}`
++                      : t('thinkingSwitch')
++                  }
 +                  aria-pressed={thinking}
 +                  onClick={() => setThinking(!thinking)}
 +                >
 +                  <IconThinkOutline14 />
-+                  <span className={styles.toggleLabel}>{t('thinkingSwitch')}</span>
++                  <span className={styles.toggleLabel}>{thinkingLabel}</span>
 +                </button>
 +              </Tooltip>
-+              <Tooltip content={t('deactivatedSearchTooltip')}>
++              <Tooltip
++                content={
++                  provider === 'deepseek' ? t('deactivatedSearchTooltip') : t('sourceUnsupported')
++                }
++              >
 +                <button
 +                  type="button"
-+                  className={clsx(styles.toggle, search && styles.selected)}
++                  className={clsx(
++                    styles.toggle,
++                    search && provider === 'deepseek' && styles.selected
++                  )}
 +                  aria-label={t('search')}
-+                  aria-pressed={search}
++                  aria-pressed={search && provider === 'deepseek'}
++                  disabled={provider !== 'deepseek'}
 +                  onClick={() => setSearch(!search)}
 +                >
 +                  <IconGlobeLanguageOutline14 />
-+                  <span className={styles.toggleLabel}>{t('search')}</span>
++                  {provider === 'deepseek' ? (
++                    <span className={styles.toggleLabel}>{t('search')}</span>
++                  ) : null}
 +                </button>
 +              </Tooltip>
 +            </div>
 +            <div className={styles.right}>
-+              <VoiceButton
-+                status={voice.status}
-+                disabled={!voice.available}
-+                seconds={voice.seconds}
-+                onClick={() => {
-+                  setPlusOpen(false)
-+                  if (
-+                    voice.status !== 'idle' ||
-+                    (!useChatStore.getState().importingHistory && ensureApiKey())
-+                  ) {
-+                    void voice.toggle()
-+                  }
-+                }}
-+              />
++              {provider === 'deepseek' ? (
++                <VoiceButton
++                  status={voice.status}
++                  disabled={!voice.available}
++                  seconds={voice.seconds}
++                  onClick={() => {
++                    setPlusOpen(false)
++                    if (
++                      voice.status !== 'idle' ||
++                      (!useChatStore.getState().importingHistory && ensureApiKey())
++                    ) {
++                      void voice.toggle()
++                    }
++                  }}
++                />
++              ) : null}
 +              <IconButton
 +                size="m"
 +                tone="primary"
 +                icon={<IconPlusCircleOutline16 />}
-+                tooltip={t('more')}
-+                disabled={importingHistory}
++                tooltip={provider === 'deepseek' ? t('more') : t('sourceUnsupported')}
++                disabled={importingHistory || provider !== 'deepseek'}
 +                aria-haspopup="menu"
 +                aria-expanded={plusOpen}
 +                onClick={togglePlusPanel}
@@ -1036,10 +1171,10 @@ index 7a66a71..2867fd6 100644
  }
 diff --git a/src/components/console/ConsolePanel.module.css b/src/components/console/ConsolePanel.module.css
 new file mode 100644
-index 0000000..fa3d939
+index 0000000..e083576
 --- /dev/null
 +++ b/src/components/console/ConsolePanel.module.css
-@@ -0,0 +1,173 @@
+@@ -0,0 +1,201 @@
 +/* 控制台面板：token 用量 / 上下文占比 / 会话金额 / 压缩上下文 */
 +
 +.dialog {
@@ -1200,10 +1335,38 @@ index 0000000..fa3d939
 +
 +.footer {
 +  display: flex;
++  flex-wrap: wrap;
++  align-items: center;
 +  justify-content: flex-end;
 +  gap: 8px;
 +  margin-top: 16px;
 +  flex-shrink: 0;
++}
++
++/* 招魂模式按钮固定在左侧，压缩相关按钮留在右侧；按钮主色指定为 #347CE0 */
++.footer .soulModeButton {
++  margin-right: auto;
++  background-color: #347ce0;
++}
++
++.footer .soulModeButton:hover:not(:disabled) {
++  background-color: #2f6fc9;
++}
++
++/* 尚未配置硅基流动 Key：保持可点，但显示成灰色 */
++.footer .soulModeButtonIdle {
++  background-color: var(--dsw-static-neutral-bluish-700);
++}
++
++.footer .soulModeButtonIdle:hover:not(:disabled) {
++  background-color: var(--dsw-static-neutral-bluish-800);
++}
++
++.footerActions {
++  display: flex;
++  justify-content: flex-end;
++  gap: 8px;
++  margin-left: auto;
 +}
 +
 +.footerHint {
@@ -1215,10 +1378,10 @@ index 0000000..fa3d939
 +}
 diff --git a/src/components/console/ConsolePanel.module.css.d.ts b/src/components/console/ConsolePanel.module.css.d.ts
 new file mode 100644
-index 0000000..e71f6b7
+index 0000000..31a23f2
 --- /dev/null
 +++ b/src/components/console/ConsolePanel.module.css.d.ts
-@@ -0,0 +1,25 @@
+@@ -0,0 +1,28 @@
 +declare const styles: {
 +  readonly bar: string
 +  readonly barFill: string
@@ -1230,6 +1393,7 @@ index 0000000..e71f6b7
 +  readonly empty: string
 +  readonly emptyTitle: string
 +  readonly footer: string
++  readonly footerActions: string
 +  readonly footerHint: string
 +  readonly label: string
 +  readonly percent: string
@@ -1237,6 +1401,8 @@ index 0000000..e71f6b7
 +  readonly row: string
 +  readonly section: string
 +  readonly sectionTitle: string
++  readonly soulModeButton: string
++  readonly soulModeButtonIdle: string
 +  readonly subtle: string
 +  readonly total: string
 +  readonly totalRow: string
@@ -1246,11 +1412,12 @@ index 0000000..e71f6b7
 +export default styles
 diff --git a/src/components/console/ConsolePanel.tsx b/src/components/console/ConsolePanel.tsx
 new file mode 100644
-index 0000000..6465534
+index 0000000..010e079
 --- /dev/null
 +++ b/src/components/console/ConsolePanel.tsx
-@@ -0,0 +1,180 @@
+@@ -0,0 +1,250 @@
 +import { useEffect, useMemo, useState } from 'react'
++import clsx from 'clsx'
 +import { useTranslate } from '../../i18n/index.js'
 +import { clearCompression, compressContext, useChatStore } from '../../services/chat/store.js'
 +import { getContextRounds } from '../../services/chat/reply.js'
@@ -1263,9 +1430,12 @@ index 0000000..6465534
 +  formatTokens,
 +  latestContextTokens,
 +} from '../../services/console/usage.js'
++import { useSettings } from '../../services/settings.js'
++import { isSiliconflowKey, SILICONFLOW_KEY_OPEN_EVENT } from '../../services/siliconflow.js'
 +import { Button } from '../base/Button.js'
 +import { Modal } from '../base/Modal.js'
 +import { showToast } from '../base/toastState.js'
++import { SiliconFlowKeyDialog, SiliconFlowModelsDialog } from './SiliconFlowDialogs.js'
 +import styles from './ConsolePanel.module.css'
 +
 +/** 壳层「控制台」按钮通过这个事件打开面板 */
@@ -1286,15 +1456,31 @@ index 0000000..6465534
 +  const t = useTranslate()
 +  const [open, setOpen] = useState(false)
 +  const activeId = useChatStore((state) => state.activeId)
-+  const session = useChatStore((state) => (state.activeId ? state.sessionCache[state.activeId] : undefined))
++  const session = useChatStore((state) =>
++    state.activeId ? state.sessionCache[state.activeId] : undefined
++  )
 +  const compressing = useChatStore((state) =>
 +    state.activeId ? Boolean(state.compressing[state.activeId]) : false
 +  )
++  const siliconflowKey = useSettings((state) => state.siliconflowKey)
++  const provider = useSettings((state) => state.provider)
++  const siliconflowReady = isSiliconflowKey(siliconflowKey)
++  const soulModeActive = provider === 'siliconflow'
++  const [keyDialogOpen, setKeyDialogOpen] = useState(false)
++  const [modelsDialogOpen, setModelsDialogOpen] = useState(false)
 +
 +  useEffect(() => {
 +    const onOpen = () => setOpen(true)
++    const onOpenKey = () => {
++      setModelsDialogOpen(false)
++      setKeyDialogOpen(true)
++    }
 +    window.addEventListener(CONSOLE_OPEN_EVENT, onOpen)
-+    return () => window.removeEventListener(CONSOLE_OPEN_EVENT, onOpen)
++    window.addEventListener(SILICONFLOW_KEY_OPEN_EVENT, onOpenKey)
++    return () => {
++      window.removeEventListener(CONSOLE_OPEN_EVENT, onOpen)
++      window.removeEventListener(SILICONFLOW_KEY_OPEN_EVENT, onOpenKey)
++    }
 +  }, [])
 +
 +  const stats = useMemo(() => {
@@ -1307,10 +1493,13 @@ index 0000000..6465534
 +    const visibleTokens = latestContextTokens(getVisibleMessages(session))
 +    return { ...totals, contextTokens: visibleTokens || totals.contextTokens }
 +  }, [session])
-+
-+  if (!open) {
-+    return null
-+  }
++  const hasSiliconflowReply = useMemo(
++    () =>
++      session?.messages.some(
++        (message) => message.role === 'assistant' && message.provider === 'siliconflow'
++      ) ?? false,
++    [session]
++  )
 +
 +  const ratio = contextRatio(stats.contextTokens)
 +  const percent = Math.round(ratio * 100)
@@ -1330,119 +1519,661 @@ index 0000000..6465534
 +    }
 +  }
 +
++  const onSoulModeClick = () => {
++    if (siliconflowReady) {
++      setModelsDialogOpen(true)
++    } else {
++      setKeyDialogOpen(true)
++    }
++  }
++
++  return (
++    <>
++      {open ? (
++        <Modal
++          title={t('consoleTitle')}
++          closable
++          className={styles.dialog}
++          mainClassName={styles.main}
++          onClose={() => setOpen(false)}
++        >
++          <div className={styles.body}>
++            {hasUsage ? (
++              <>
++                <div className={styles.sectionTitle}>{t('consoleTokensSection')}</div>
++                <Row label={t('consoleTokensInput')} value={formatTokens(stats.input)} />
++                <Row label={t('consoleTokensInputHit')} value={formatTokens(stats.cacheRead)} />
++                <Row label={t('consoleTokensCacheWrite')} value={formatTokens(stats.cacheWrite)} />
++                <Row label={t('consoleTokensOutput')} value={formatTokens(stats.output)} />
++                <div className={styles.totalRow}>
++                  <span className={styles.label}>{t('consoleTokensTotal')}</span>
++                  <span className={styles.total}>{formatTokens(stats.total)}</span>
++                </div>
++                <div className={styles.subtle}>{t('consoleReplies', { count: stats.replies })}</div>
++
++                <div className={styles.section}>
++                  <div className={styles.sectionTitle}>{t('consoleContextSection')}</div>
++                  <div className={styles.bar}>
++                    <div
++                      className={styles.barFill}
++                      data-warn={percent >= 80 ? '1' : '0'}
++                      style={{ width: `${Math.max(percent, ratio > 0 ? 2 : 0)}%` }}
++                    />
++                  </div>
++                  <div className={styles.barMeta}>
++                    <span>
++                      {t('consoleContextUsed', {
++                        used: stats.contextTokens.toLocaleString('en-US'),
++                        limit: (CONTEXT_WINDOW / 1024).toFixed(0) + 'K',
++                      })}
++                    </span>
++                    <span className={styles.percent}>{percent}%</span>
++                  </div>
++                </div>
++
++                <div className={styles.section}>
++                  <div className={styles.sectionTitle}>{t('consoleCostSection')}</div>
++                  <div className={styles.cost}>
++                    {hasSiliconflowReply ? '—' : formatMoney(stats.cost)}
++                  </div>
++                  <div className={styles.subtle}>
++                    {hasSiliconflowReply ? t('consoleCostSiliconflow') : t('consoleCostHint')}
++                  </div>
++                </div>
++              </>
++            ) : (
++              <div className={styles.empty}>
++                <div className={styles.emptyTitle}>{t('consoleEmpty')}</div>
++                <div className={styles.subtle}>{t('consoleEmptyHint')}</div>
++              </div>
++            )}
++          </div>
++
++          <div className={styles.compress}>
++            <div className={styles.sectionTitle}>{t('consoleCompressSection')}</div>
++            <div className={styles.subtle}>{t('consoleCompressHint', { keep: KEEP_ROUNDS })}</div>
++            {compressed ? (
++              <div className={styles.compressedLine}>
++                {t('consoleCompressed', {
++                  rounds: compressed.rounds,
++                  tokens: formatTokens(compressed.tokens),
++                })}
++              </div>
++            ) : null}
++          </div>
++
++          <div className={styles.footer}>
++            {/* 招魂模式入口：开启状态下打开模型选择，关闭招魂放在该界面里 */}
++            <Button
++              variant="primary"
++              size="m"
++              className={clsx(
++                styles.soulModeButton,
++                !siliconflowReady && !soulModeActive && styles.soulModeButtonIdle
++              )}
++              onClick={onSoulModeClick}
++            >
++              {soulModeActive
++                ? t('consoleSiliconFlowChangeModel')
++                : siliconflowReady
++                  ? compressed
++                    ? t('consoleSoulModeShort')
++                    : t('consoleSoulMode')
++                  : t('consoleSiliconFlowKeyConfig')}
++            </Button>
++            <div className={styles.footerActions}>
++              {compressed ? (
++                <Button
++                  variant="outlined"
++                  size="m"
++                  onClick={() => {
++                    if (activeId) {
++                      clearCompression(activeId)
++                      showToast(t('consoleUndoCompression'))
++                    }
++                  }}
++                >
++                  {t('consoleUndoCompression')}
++                </Button>
++              ) : null}
++              <Button
++                variant="primary"
++                size="m"
++                disabled={!canCompress}
++                onClick={() => void onCompress()}
++              >
++                {compressing ? t('consoleCompressing') : t('consoleCompress')}
++              </Button>
++            </div>
++          </div>
++          {activeId && rounds <= KEEP_ROUNDS ? (
++            <div className={styles.footerHint}>
++              {t('consoleCompressNeedRounds', { rounds: KEEP_ROUNDS + 1 })}
++            </div>
++          ) : null}
++        </Modal>
++      ) : null}
++      {keyDialogOpen ? <SiliconFlowKeyDialog onClose={() => setKeyDialogOpen(false)} /> : null}
++      {modelsDialogOpen ? (
++        <SiliconFlowModelsDialog
++          onClose={() => setModelsDialogOpen(false)}
++          onChangeKey={() => {
++            setModelsDialogOpen(false)
++            setKeyDialogOpen(true)
++          }}
++        />
++      ) : null}
++    </>
++  )
++}
+diff --git a/src/components/console/SiliconFlowDialogs.module.css b/src/components/console/SiliconFlowDialogs.module.css
+new file mode 100644
+index 0000000..572c11d
+--- /dev/null
++++ b/src/components/console/SiliconFlowDialogs.module.css
+@@ -0,0 +1,252 @@
++/* 控制台：硅基流动 Key 配置与招魂模式模型选择空壳界面 */
++
++.keyForm {
++  display: flex;
++  flex-direction: column;
++  gap: 8px;
++}
++
++.keyHint {
++  font-size: 13px;
++  line-height: 20px;
++  color: var(--dsw-alias-label-secondary);
++}
++
++.keyInput {
++  box-sizing: border-box;
++  width: 100%;
++  height: var(--ds-control-height-xl);
++  padding: 0 14px;
++  border: 1px solid var(--dsw-alias-border-l2);
++  border-radius: 22px;
++  background-color: transparent;
++  color: var(--dsw-alias-label-primary);
++  font: inherit;
++  font-size: 14px;
++  line-height: 24px;
++  outline: none;
++  transition: border-color var(--ds-transition-duration) var(--ds-ease-in-out);
++
++  &:focus {
++    border-color: var(--dsw-alias-brand-primary);
++  }
++
++  &::placeholder {
++    color: var(--dsw-alias-label-caption);
++  }
++}
++
++.error {
++  font-size: 12px;
++  line-height: 18px;
++  color: var(--dsw-alias-state-error-primary);
++}
++
++.modelsDialog {
++  display: flex;
++  flex-direction: column;
++  max-height: min(92vh, 760px);
++  overflow: hidden;
++}
++
++/* 模型多，主区域自己滚动；底部「取消 / 添加所选」始终可见 */
++.modelsMain {
++  display: flex;
++  flex: 1 1 auto;
++  flex-direction: column;
++  gap: 14px;
++  min-height: 0;
++  overflow-y: auto;
++  overscroll-behavior: contain;
++  margin-right: -8px;
++  padding-right: 8px;
++}
++
++.field {
++  display: flex;
++  flex-direction: column;
++  gap: 6px;
++}
++
++.fieldLabel {
++  font-size: 12px;
++  line-height: 18px;
++  color: var(--dsw-alias-label-tertiary);
++}
++
++.fieldLabelRow {
++  display: flex;
++  align-items: center;
++  justify-content: space-between;
++  gap: 8px;
++  min-height: 32px;
++  font-size: 12px;
++  line-height: 18px;
++  color: var(--dsw-alias-label-tertiary);
++}
++
++.fieldAction {
++  min-height: 32px;
++  padding: 0 4px;
++  border: 0;
++  border-radius: 8px;
++  background: transparent;
++  color: var(--dsw-alias-brand-text);
++  font: inherit;
++  font-size: 12px;
++  line-height: 18px;
++  cursor: pointer;
++  -webkit-tap-highlight-color: transparent;
++
++  &:active {
++    background-color: var(--dsw-alias-interactive-bg-hover);
++  }
++}
++
++.fieldBox,
++.textInput {
++  box-sizing: border-box;
++  width: 100%;
++  min-height: var(--ds-control-height-xl);
++  padding: 0 12px;
++  border: 1px solid var(--dsw-alias-border-l2);
++  border-radius: 12px;
++  background-color: var(--dsw-alias-interactive-bg-hover);
++  color: var(--dsw-alias-label-primary);
++  font: inherit;
++  font-size: 14px;
++  line-height: 22px;
++}
++
++.fieldBox {
++  display: flex;
++  align-items: center;
++  justify-content: space-between;
++  gap: 8px;
++}
++
++.textInput {
++  outline: none;
++}
++
++.fieldChevron {
++  display: inline-flex;
++  flex-shrink: 0;
++  color: var(--dsw-alias-label-tertiary);
++}
++
++.modelsHint {
++  font-size: 13px;
++  line-height: 20px;
++  color: var(--dsw-alias-label-secondary);
++}
++
++.groupHeader {
++  display: flex;
++  align-items: center;
++  justify-content: space-between;
++  gap: 12px;
++  padding: 8px 2px 6px;
++  border-bottom: 1px solid
++    color-mix(in srgb, var(--dsw-alias-label-primary) 10%, transparent);
++}
++
++.groupTitleRow {
++  display: flex;
++  align-items: baseline;
++  gap: 8px;
++  min-width: 0;
++}
++
++.groupTitle {
++  font-size: 15px;
++  line-height: 22px;
++  font-weight: 600;
++  color: var(--dsw-alias-label-primary);
++}
++
++.groupCount {
++  font-size: 12px;
++  line-height: 18px;
++  color: var(--dsw-alias-label-tertiary);
++  white-space: nowrap;
++}
++
++.modelList {
++  display: flex;
++  flex-direction: column;
++}
++
++.modelRow {
++  position: relative;
++  display: flex;
++  align-items: center;
++  gap: 12px;
++  min-height: 44px;
++  padding: 0 2px;
++  border-bottom: 1px solid
++    color-mix(in srgb, var(--dsw-alias-label-primary) 8%, transparent);
++  cursor: pointer;
++  user-select: none;
++  -webkit-tap-highlight-color: transparent;
++
++  &:active {
++    background-color: var(--dsw-alias-interactive-bg-hover);
++  }
++}
++
++.radioInput {
++  position: absolute;
++  width: 1px;
++  height: 1px;
++  margin: 0;
++  opacity: 0;
++  pointer-events: none;
++}
++
++.radioBox {
++  display: inline-flex;
++  align-items: center;
++  justify-content: center;
++  box-sizing: border-box;
++  flex: 0 0 auto;
++  width: 20px;
++  height: 20px;
++  border: 1.5px solid
++    color-mix(in srgb, var(--dsw-alias-label-primary) 28%, transparent);
++  border-radius: 50%;
++  transition:
++    background-color var(--ds-transition-duration) var(--ds-ease-in-out),
++    border-color var(--ds-transition-duration) var(--ds-ease-in-out);
++
++  &::after {
++    content: '';
++    width: 10px;
++    height: 10px;
++    border-radius: 50%;
++    background-color: var(--dsw-alias-brand-primary);
++    transform: scale(0);
++    transition: transform var(--ds-transition-duration) var(--ds-ease-in-out);
++  }
++}
++
++.radioInput:checked + .radioBox {
++  border-color: var(--dsw-alias-brand-primary);
++}
++
++.radioInput:checked + .radioBox::after {
++  transform: scale(1);
++}
++
++.radioInput:focus-visible + .radioBox {
++  box-shadow: 0 0 0 2px var(--dsw-alias-button-primary-fill);
++}
++
++.modelName {
++  min-width: 0;
++  color: var(--dsw-alias-label-primary);
++  font-size: 14px;
++  line-height: 20px;
++  font-weight: 500;
++  overflow-wrap: anywhere;
++}
+diff --git a/src/components/console/SiliconFlowDialogs.module.css.d.ts b/src/components/console/SiliconFlowDialogs.module.css.d.ts
+new file mode 100644
+index 0000000..137046d
+--- /dev/null
++++ b/src/components/console/SiliconFlowDialogs.module.css.d.ts
+@@ -0,0 +1,27 @@
++declare const styles: {
++  readonly error: string
++  readonly field: string
++  readonly fieldAction: string
++  readonly fieldBox: string
++  readonly fieldChevron: string
++  readonly fieldLabel: string
++  readonly fieldLabelRow: string
++  readonly groupCount: string
++  readonly groupHeader: string
++  readonly groupTitle: string
++  readonly groupTitleRow: string
++  readonly keyForm: string
++  readonly keyHint: string
++  readonly keyInput: string
++  readonly modelList: string
++  readonly modelName: string
++  readonly modelRow: string
++  readonly modelsDialog: string
++  readonly modelsHint: string
++  readonly modelsMain: string
++  readonly radioBox: string
++  readonly radioInput: string
++  readonly textInput: string
++}
++
++export default styles
+diff --git a/src/components/console/SiliconFlowDialogs.tsx b/src/components/console/SiliconFlowDialogs.tsx
+new file mode 100644
+index 0000000..431d9d8
+--- /dev/null
++++ b/src/components/console/SiliconFlowDialogs.tsx
+@@ -0,0 +1,197 @@
++import { useState } from 'react'
++import { useTranslate } from '../../i18n/index.js'
++import {
++  setProvider,
++  setSiliconflowKey,
++  setSiliconflowModel,
++  useSettings,
++} from '../../services/settings.js'
++import {
++  SILICONFLOW_API_BASE,
++  SILICONFLOW_API_PROTOCOL,
++  SILICONFLOW_MODELS,
++  isSiliconflowKey,
++} from '../../services/siliconflow.js'
++import { Button } from '../base/Button.js'
++import { Modal } from '../base/Modal.js'
++import { IconChevronDownOutline14 } from '../base/icons.js'
++import { showToast } from '../base/toastState.js'
++import styles from './SiliconFlowDialogs.module.css'
++
++/** 空壳阶段不校验真实 Key；兼容 pk- 与旧版 sk- 前缀，并保存到本机 */
++export const SiliconFlowKeyDialog = ({ onClose }: { onClose: () => void }) => {
++  const t = useTranslate()
++  const [value, setValue] = useState('')
++  const [invalid, setInvalid] = useState(false)
++
++  const submit = () => {
++    const key = value.trim()
++    if (!isSiliconflowKey(key)) {
++      setInvalid(true)
++      return
++    }
++    setSiliconflowKey(key)
++    showToast(t('consoleSiliconFlowKeySaved'))
++    onClose()
++  }
++
 +  return (
 +    <Modal
-+      title={t('consoleTitle')}
++      title={t('consoleSiliconFlowKeyTitle')}
 +      closable
-+      className={styles.dialog}
-+      mainClassName={styles.main}
-+      onClose={() => setOpen(false)}
-+    >
-+      <div className={styles.body}>
-+        {hasUsage ? (
-+          <>
-+            <div className={styles.sectionTitle}>{t('consoleTokensSection')}</div>
-+            <Row label={t('consoleTokensInput')} value={formatTokens(stats.input)} />
-+            <Row label={t('consoleTokensInputHit')} value={formatTokens(stats.cacheRead)} />
-+            <Row label={t('consoleTokensCacheWrite')} value={formatTokens(stats.cacheWrite)} />
-+            <Row label={t('consoleTokensOutput')} value={formatTokens(stats.output)} />
-+            <div className={styles.totalRow}>
-+              <span className={styles.label}>{t('consoleTokensTotal')}</span>
-+              <span className={styles.total}>{formatTokens(stats.total)}</span>
-+            </div>
-+            <div className={styles.subtle}>{t('consoleReplies', { count: stats.replies })}</div>
-+
-+            <div className={styles.section}>
-+              <div className={styles.sectionTitle}>{t('consoleContextSection')}</div>
-+              <div className={styles.bar}>
-+                <div
-+                  className={styles.barFill}
-+                  data-warn={percent >= 80 ? '1' : '0'}
-+                  style={{ width: `${Math.max(percent, ratio > 0 ? 2 : 0)}%` }}
-+                />
-+              </div>
-+              <div className={styles.barMeta}>
-+                <span>{t('consoleContextUsed', {
-+                  used: stats.contextTokens.toLocaleString('en-US'),
-+                  limit: (CONTEXT_WINDOW / 1024).toFixed(0) + 'K',
-+                })}</span>
-+                <span className={styles.percent}>{percent}%</span>
-+              </div>
-+            </div>
-+
-+            <div className={styles.section}>
-+              <div className={styles.sectionTitle}>{t('consoleCostSection')}</div>
-+              <div className={styles.cost}>{formatMoney(stats.cost)}</div>
-+              <div className={styles.subtle}>{t('consoleCostHint')}</div>
-+            </div>
-+          </>
-+        ) : (
-+          <div className={styles.empty}>
-+            <div className={styles.emptyTitle}>{t('consoleEmpty')}</div>
-+            <div className={styles.subtle}>{t('consoleEmptyHint')}</div>
-+          </div>
-+        )}
-+      </div>
-+
-+      <div className={styles.compress}>
-+        <div className={styles.sectionTitle}>{t('consoleCompressSection')}</div>
-+        <div className={styles.subtle}>{t('consoleCompressHint', { keep: KEEP_ROUNDS })}</div>
-+        {compressed ? (
-+          <div className={styles.compressedLine}>
-+            {t('consoleCompressed', {
-+              rounds: compressed.rounds,
-+              tokens: formatTokens(compressed.tokens),
-+            })}
-+          </div>
-+        ) : null}
-+      </div>
-+
-+      <div className={styles.footer}>
-+        {compressed ? (
-+          <Button
-+            variant="outlined"
-+            size="m"
-+            onClick={() => {
-+              if (activeId) {
-+                clearCompression(activeId)
-+                showToast(t('consoleUndoCompression'))
-+              }
-+            }}
-+          >
-+            {t('consoleUndoCompression')}
++      onClose={onClose}
++      footer={
++        <>
++          <Button variant="outlined" size="m" onClick={onClose}>
++            {t('cancel')}
 +          </Button>
++          <Button variant="primary" size="m" onClick={submit}>
++            {t('confirm')}
++          </Button>
++        </>
++      }
++    >
++      <div className={styles.keyForm}>
++        <div className={styles.keyHint}>{t('consoleSiliconFlowKeyHint')}</div>
++        <input
++          className={styles.keyInput}
++          type="password"
++          autoFocus
++          autoComplete="off"
++          spellCheck={false}
++          placeholder="pk-... / sk-..."
++          aria-label={t('consoleSiliconFlowKeyTitle')}
++          aria-invalid={invalid}
++          value={value}
++          onChange={(event) => {
++            setValue(event.target.value)
++            setInvalid(false)
++          }}
++          onKeyDown={(event) => {
++            if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
++              submit()
++            }
++          }}
++        />
++        {invalid ? (
++          <div className={styles.error} role="alert">
++            {t('consoleSiliconFlowKeyInvalid')}
++          </div>
 +        ) : null}
-+        <Button
-+          variant="primary"
-+          size="m"
-+          disabled={!canCompress}
-+          onClick={() => void onCompress()}
-+        >
-+          {compressing ? t('consoleCompressing') : t('consoleCompress')}
-+        </Button>
 +      </div>
-+      {activeId && rounds <= KEEP_ROUNDS ? (
-+        <div className={styles.footerHint}>
-+          {t('consoleCompressNeedRounds', { rounds: KEEP_ROUNDS + 1 })}
-+        </div>
-+      ) : null}
++    </Modal>
++  )
++}
 +
++/** 招魂模式模型选择：单选，点确定后切换并保存 */
++export const SiliconFlowModelsDialog = ({
++  onClose,
++  onChangeKey,
++}: {
++  onClose: () => void
++  onChangeKey: () => void
++}) => {
++  const t = useTranslate()
++  const activeModel = useSettings((state) => state.siliconflowModel)
++  const provider = useSettings((state) => state.provider)
++  const [selected, setSelected] = useState<string | null>(() => activeModel)
++
++  const choose = () => {
++    if (!selected) {
++      return
++    }
++    setSiliconflowModel(selected)
++    setProvider('siliconflow')
++    showToast(
++      t(provider === 'siliconflow' ? 'consoleSiliconFlowModelChanged' : 'consoleSoulModeEnabled')
++    )
++    onClose()
++  }
++
++  const closeSoulMode = () => {
++    setProvider('deepseek')
++    showToast(t('consoleSoulModeDisabled'))
++    onClose()
++  }
++
++  return (
++    <Modal
++      title={t('consoleSiliconFlowModelsTitle')}
++      closable
++      className={styles.modelsDialog}
++      mainClassName={styles.modelsMain}
++      onClose={onClose}
++      footer={
++        <>
++          {provider === 'siliconflow' ? (
++            <Button variant="outlined" size="m" onClick={closeSoulMode}>
++              {t('consoleSoulModeDisable')}
++            </Button>
++          ) : null}
++          <Button variant="outlined" size="m" onClick={onClose}>
++            {t('cancel')}
++          </Button>
++          <Button variant="primary" size="m" disabled={!selected} onClick={choose}>
++            {t('confirm')}
++          </Button>
++        </>
++      }
++    >
++      <div className={styles.field}>
++        <div className={styles.fieldLabelRow}>
++          <span>{t('consoleSiliconFlowProvider')}</span>
++          <button type="button" className={styles.fieldAction} onClick={onChangeKey}>
++            {t('apiKeyEdit')}
++          </button>
++        </div>
++        <div className={styles.fieldBox}>{t('consoleSiliconFlowProviderName')}</div>
++      </div>
++      <div className={styles.field}>
++        <div className={styles.fieldLabel}>{t('consoleSiliconFlowApiUrl')}</div>
++        <input
++          className={styles.textInput}
++          value={SILICONFLOW_API_BASE}
++          readOnly
++          aria-label={t('consoleSiliconFlowApiUrl')}
++        />
++      </div>
++      <div className={styles.field}>
++        <div className={styles.fieldLabel}>{t('consoleSiliconFlowApiProtocol')}</div>
++        <div className={styles.fieldBox}>
++          <span>{SILICONFLOW_API_PROTOCOL}</span>
++          <span className={styles.fieldChevron} aria-hidden="true">
++            <IconChevronDownOutline14 />
++          </span>
++        </div>
++      </div>
++
++      <div className={styles.modelsHint}>{t('consoleSiliconFlowModelsHint')}</div>
++
++      <div>
++        <div className={styles.groupHeader}>
++          <span className={styles.groupTitleRow}>
++            <span className={styles.groupTitle}>deepseek</span>
++            <span className={styles.groupCount}>
++              {t('consoleSiliconFlowModelCount', { count: SILICONFLOW_MODELS.length })}
++            </span>
++          </span>
++        </div>
++        <div className={styles.modelList}>
++          {SILICONFLOW_MODELS.map((option) => (
++            <label key={option.id} className={styles.modelRow}>
++              <input
++                type="radio"
++                name="siliconflow-model"
++                className={styles.radioInput}
++                checked={selected === option.id}
++                onChange={() => setSelected(option.id)}
++              />
++              <span className={styles.radioBox} aria-hidden="true" />
++              <span className={styles.modelName}>{option.label}</span>
++            </label>
++          ))}
++        </div>
++      </div>
 +    </Modal>
 +  )
 +}
 diff --git a/src/components/messages/AssistantMessage.tsx b/src/components/messages/AssistantMessage.tsx
-index cfeb9e0..a165feb 100644
+index cfeb9e0..0eba8c8 100644
 --- a/src/components/messages/AssistantMessage.tsx
 +++ b/src/components/messages/AssistantMessage.tsx
-@@ -3,6 +3,7 @@ import clsx from 'clsx'
+@@ -3,6 +3,8 @@ import clsx from 'clsx'
  import { memo } from 'react'
  import { IconRefreshOutline16, IconWarningOutline16 } from '../base/icons.js'
  import { describeReply } from '../../services/chat/describe.js'
 +import { useSettings } from '../../services/settings.js'
++import { SILICONFLOW_KEY_OPEN_EVENT } from '../../services/siliconflow.js'
  import { canContinueReply } from '../../services/chat/reply.js'
  import { continueReply, regenerateReply } from '../../services/chat/store.js'
  import { stopReadAloud } from '../../services/speech/readAloud.js'
-@@ -46,9 +47,13 @@ export const AssistantMessage = memo(function AssistantMessage({
+@@ -46,9 +48,14 @@ export const AssistantMessage = memo(function AssistantMessage({
    const t = useTranslate()
    const view = useReplyView(message, streaming)
    const panelEntry = useSearchPanel((state) => state.entry)
@@ -1451,6 +2182,7 @@ index cfeb9e0..a165feb 100644
 -  const refused = message.stopReason === 'refusal'
 +  // 仅「严格审核」档位按协议隐藏被拒内容；默认档位保留已输出内容并加截断标注
 +  const strictGuard = useSettings((state) => state.contentGuard) === 'strict'
++  const provider = useSettings((state) => state.provider)
 +  const refusal = message.stopReason === 'refusal'
 +  const refused = refusal && strictGuard
 +  // 只有确实输出了内容才显示「被截断」标注；完全没有正文时仍走拒答文案
@@ -1459,7 +2191,7 @@ index cfeb9e0..a165feb 100644
    const answer = refused ? null : view.answer
    const responseText = [answer?.text, notice?.presentation === 'response' ? notice.text : null]
      .filter(Boolean)
-@@ -66,6 +71,13 @@ export const AssistantMessage = memo(function AssistantMessage({
+@@ -66,6 +73,13 @@ export const AssistantMessage = memo(function AssistantMessage({
            hasResponse={!!responseText}
          />
        )}
@@ -1473,6 +2205,34 @@ index cfeb9e0..a165feb 100644
        {answer ? (
          <Markdown
            className="ds-assistant-message-main-content"
+@@ -108,6 +122,18 @@ export const AssistantMessage = memo(function AssistantMessage({
+                 </button>
+               </>
+             ) : null}
++            {notice.action === 'siliconflowKey' ? (
++              <>
++                {' '}
++                <button
++                  type="button"
++                  className={styles.noticeAction}
++                  onClick={() => window.dispatchEvent(new CustomEvent(SILICONFLOW_KEY_OPEN_EVENT))}
++                >
++                  {t('changeApiKey')}
++                </button>
++              </>
++            ) : null}
+             {notice.action === 'topUp' ? (
+               <>
+                 {' '}
+@@ -143,7 +169,7 @@ export const AssistantMessage = memo(function AssistantMessage({
+           <BranchSwitcher versions={versions} disabled={busy} onSelect={onSelectVersion} />
+           <div className={clsx(styles.actions, isLast && styles.alwaysShow)}>
+             {copyText ? <CopyButton text={copyText} /> : null}
+-            {responseText && !refused ? (
++            {responseText && !refused && provider === 'deepseek' ? (
+               <ReadAloudButton messageId={message.id} text={responseText} />
+             ) : null}
+             <IconButton
 diff --git a/src/components/messages/MessageList.module.css b/src/components/messages/MessageList.module.css
 index 31f7b73..517ad62 100644
 --- a/src/components/messages/MessageList.module.css
@@ -2772,7 +3532,7 @@ index 860646a..02044b5 100644
  
 +
 diff --git a/src/components/settings/SettingsDialog.tsx b/src/components/settings/SettingsDialog.tsx
-index a74b591..b40866b 100644
+index a74b591..0bcec27 100644
 --- a/src/components/settings/SettingsDialog.tsx
 +++ b/src/components/settings/SettingsDialog.tsx
 @@ -1,6 +1,7 @@
@@ -2783,7 +3543,7 @@ index a74b591..b40866b 100644
    IconDarkOutline16,
    IconDataOutline16,
    IconDownloadOutline16,
-@@ -17,9 +18,11 @@ import {
+@@ -17,13 +18,19 @@ import {
  } from '../../services/chat/backup.js'
  import { useIsMobile } from '../../app/viewport.js'
  import { useChatStore } from '../../services/chat/store.js'
@@ -2795,7 +3555,15 @@ index a74b591..b40866b 100644
    setLocale,
    setLocation,
    setThemePreference,
-@@ -31,7 +34,10 @@ import { useTranslate, type TranslationKey, type TranslationMessage } from '../.
++  setTtsPitch,
+   setTtsVoice,
++  TTS_PITCH_MAX,
++  TTS_PITCH_MIN,
++  TTS_PITCH_STEP,
+   useSettings,
+   type ThemePreference,
+ } from '../../services/settings.js'
+@@ -31,7 +38,10 @@ import { useTranslate, type TranslationKey, type TranslationMessage } from '../.
  import { Button } from '../base/Button.js'
  import { Modal } from '../base/Modal.js'
  import { Select } from '../base/Select.js'
@@ -2806,7 +3574,7 @@ index a74b591..b40866b 100644
  import { ApiKeyConfirm, ApiKeyField, useApiKeyEditor } from './ApiKeyField.js'
  import { closeSettings, useSettingsDialog, type SettingsSection } from './settingsDialogState.js'
  import styles from './Settings.module.css'
-@@ -65,19 +71,37 @@ const SettingsContent = () => {
+@@ -65,19 +75,37 @@ const SettingsContent = () => {
    const historyDelete = useHistoryDelete()
    const replacingHistory = useChatStore((state) => state.importingHistory)
    const historyBusy = historyImport.busy || historyDelete.busy || replacingHistory
@@ -2845,9 +3613,11 @@ index a74b591..b40866b 100644
          <div role="tablist" className={styles.navigation}>
            {sections.map((item) => (
              <button
-@@ -100,6 +124,9 @@ const SettingsContent = () => {
+@@ -99,7 +127,11 @@ const SettingsContent = () => {
+               <ThemeSetting />
                <LocaleSetting />
                <TtsVoiceSetting />
++              <TtsPitchSetting />
                <LocationSetting />
 +              <ContentGuardSetting />
 +              <UiBeautySetting onOpen={() => setSubPage('ui-beauty')} />
@@ -2855,7 +3625,7 @@ index a74b591..b40866b 100644
              </>
            ) : (
              <>
-@@ -125,6 +152,8 @@ const SettingsContent = () => {
+@@ -125,6 +157,8 @@ const SettingsContent = () => {
              </>
            )}
          </div>
@@ -2864,7 +3634,7 @@ index a74b591..b40866b 100644
        </Modal>
        {historyImport.file ? <ImportConfirm historyImport={historyImport} /> : null}
        {historyDelete.opened ? <DeleteAllConfirm historyDelete={historyDelete} /> : null}
-@@ -269,6 +298,84 @@ const LocationSetting = () => {
+@@ -269,6 +303,84 @@ const LocationSetting = () => {
    )
  }
  
@@ -2949,7 +3719,7 @@ index a74b591..b40866b 100644
  const LocaleSetting = () => {
    const t = useTranslate()
    const locale = useSettings((state) => state.locale)
-@@ -304,8 +411,9 @@ const TtsVoiceSetting = () => {
+@@ -304,8 +416,9 @@ const TtsVoiceSetting = () => {
            ariaLabel={t('settingsTtsVoice')}
            value={ttsVoice}
            options={[
@@ -2960,6 +3730,43 @@ index a74b591..b40866b 100644
            ]}
            onChange={setTtsVoice}
          />
+@@ -314,6 +427,36 @@ const TtsVoiceSetting = () => {
+   )
+ }
+ 
++/** 朗读变调：半音滑块，0 = 原声；只作用于本机播放，不改原音频 */
++const TtsPitchSetting = () => {
++  const t = useTranslate()
++  const ttsPitch = useSettings((state) => state.ttsPitch)
++  return (
++    <div className={clsx(styles.cell, styles.row)}>
++      <div className={styles.text} style={{ paddingRight: 0 }}>
++        <div className={styles.label}>{t('settingsTtsPitch')}</div>
++        <div className={styles.wallpaperOpacity}>
++          <input
++            type="range"
++            className={styles.wallpaperOpacitySlider}
++            min={TTS_PITCH_MIN}
++            max={TTS_PITCH_MAX}
++            step={TTS_PITCH_STEP}
++            value={ttsPitch}
++            aria-label={t('settingsTtsPitch')}
++            onChange={(event) => setTtsPitch(Number(event.target.value))}
++          />
++          <span className={styles.wallpaperOpacityValue}>
++            {ttsPitch > 0 ? '+' : ''}
++            {ttsPitch}
++          </span>
++        </div>
++        <div className={styles.description}>{t('settingsTtsPitchHint')}</div>
++      </div>
++    </div>
++  )
++}
++
+ /** 覆盖导入的二次确认，叠在设置弹窗上 */
+ const ImportConfirm = ({
+   historyImport,
 diff --git a/src/components/settings/UiBeautyPanel.tsx b/src/components/settings/UiBeautyPanel.tsx
 new file mode 100644
 index 0000000..60d75cd
@@ -3156,6 +3963,35 @@ index 0000000..60d75cd
 +    </div>
 +  )
 +}
+diff --git a/src/components/settings/settingsDialogState.ts b/src/components/settings/settingsDialogState.ts
+index 8435577..11450b9 100644
+--- a/src/components/settings/settingsDialogState.ts
++++ b/src/components/settings/settingsDialogState.ts
+@@ -1,5 +1,6 @@
+ import { create } from 'zustand'
+ import { useSettings } from '../../services/settings.js'
++import { isSiliconflowKey, SILICONFLOW_KEY_OPEN_EVENT } from '../../services/siliconflow.js'
+ 
+ /** 设置弹窗的分组：通用设置 / 数据管理 */
+ export type SettingsSection = 'general' | 'data'
+@@ -17,7 +18,16 @@ export const closeSettings = () => useSettingsDialog.setState({ open: false })
+ 
+ /** 没有 API Key 时打开设置并选中 API Key 所在的「数据管理」，返回是否已有 Key */
+ export const ensureApiKey = () => {
+-  if (useSettings.getState().apiKey) {
++  const state = useSettings.getState()
++  if (state.provider === 'siliconflow') {
++    if (isSiliconflowKey(state.siliconflowKey)) {
++      return true
++    }
++    // 硅基流动的 Key 在控制台那套弹窗里配置；直接打开 Key 弹窗
++    window.dispatchEvent(new CustomEvent(SILICONFLOW_KEY_OPEN_EVENT))
++    return false
++  }
++  if (state.apiKey) {
+     return true
+   }
+   openSettings('data')
 diff --git a/src/components/sider/SessionItem.module.css b/src/components/sider/SessionItem.module.css
 index 6ccb2cf..86b90ce 100644
 --- a/src/components/sider/SessionItem.module.css
@@ -4226,7 +5062,7 @@ index 0000000..de63d26
 +  )
 +}
 diff --git a/src/i18n/en.ts b/src/i18n/en.ts
-index 2d49027..b933e1f 100644
+index 2d49027..648b150 100644
 --- a/src/i18n/en.ts
 +++ b/src/i18n/en.ts
 @@ -6,6 +6,16 @@ export const en = {
@@ -4246,7 +5082,14 @@ index 2d49027..b933e1f 100644
    untitledChat: 'New chat',
    sessionLoading: 'Loading chats...',
    sessionListLoadFailed: 'Unable to load the chat list. Please try again.',
-@@ -97,6 +107,48 @@ export const en = {
+@@ -93,10 +103,60 @@ export const en = {
+   settingsTtsVoice: 'Read-aloud voice',
+   settingsTtsVoiceStella: 'Stella (female)',
+   settingsTtsVoiceTide: 'Tide (male)',
++  settingsTtsPitch: 'Read-aloud pitch',
++  settingsTtsPitchHint:
++    'Applies to read-aloud only. 0 is the original; positive raises and negative lowers pitch, ±6 semitones.',
+   settingsLocation: 'Location',
    settingsLocationProvince: 'Select province/region',
    settingsLocationCity: 'Select city',
    settingsLocationRegion: 'Select country or region',
@@ -4255,13 +5098,15 @@ index 2d49027..b933e1f 100644
 +  settingsContentGuard: 'Political-study mode',
 +  settingsContentGuardStandardHint: 'Default screening, keeps output',
 +  settingsContentGuardStrictHint: 'Strict screening, hides output',
-+  replyTruncated: 'This reply was cut off by the safety system. The text above is what had been generated.',
++  replyTruncated:
++    'This reply was cut off by the safety system. The text above is what had been generated.',
 +  settingsPersonalization: 'Personalization',
 +  settingsPersonalizationHint: 'System prompt and thinking intensity',
 +  personalizationBack: 'Back',
 +  personalizationSystemPrompt: 'System prompt',
 +  personalizationSystemPromptPlaceholder: 'This assistant is DeepSeek, created by DeepSeek.',
-+  personalizationSystemPromptHint: 'Leave empty to use the default prompt; otherwise every conversation starts with your text.',
++  personalizationSystemPromptHint:
++    'Leave empty to use the default prompt; otherwise every conversation starts with your text.',
 +  personalizationSystemPromptEmpty: 'Not set — using the default prompt',
 +  personalizationThinking: 'Thinking intensity',
 +  personalizationThinkingHint: 'Only applies when Deep thinking is enabled. 5 levels.',
@@ -4275,9 +5120,11 @@ index 2d49027..b933e1f 100644
 +  personalizationSaved: 'Changes saved',
 +  personalizationGlass: 'Transparent chat box',
 +  personalizationGlassOpacity: 'Glass opacity',
-+  personalizationGlassHint: 'Frosted glass on the input box and your message bubbles. At 0% the box is fully transparent — only text over the wallpaper; at 100% it is the usual semi-transparent glass (never a solid block).',
++  personalizationGlassHint:
++    'Frosted glass on the input box and your message bubbles. At 0% the box is fully transparent — only text over the wallpaper; at 100% it is the usual semi-transparent glass (never a solid block).',
 +  personalizationGlassOffHint: 'Off: the input box and bubbles use solid theme colours.',
-+  uiBeautyMasterOffHint: 'The "UI styling" master switch is off — turn it on in the previous screen (General).',
++  uiBeautyMasterOffHint:
++    'The "UI styling" master switch is off — turn it on in the previous screen (General).',
 +  uiBeautyGlassMeta: 'Semi-transparent frosted glass on the input box and bubbles',
 +  personalizationWallpaperLaunch: 'Launch background',
 +  personalizationWallpaperHome: 'Home background',
@@ -4290,23 +5137,25 @@ index 2d49027..b933e1f 100644
 +  personalizationWallpaperCleared: 'Wallpaper removed',
 +  personalizationWallpaperVideoUnsupported: 'Home background only supports images',
 +  personalizationWallpaperOpacity: 'Strength',
-+  personalizationWallpaperHint: 'Launch and chat backgrounds accept images or silent looping videos; home accepts PNG/JPG only. The chat background covers chat pages; the home background appears on the home page only, above the chat background. Strength 0% is nearly native, 100% is clearest.',
++  personalizationWallpaperHint:
++    'Launch and chat backgrounds accept images or silent looping videos; home accepts PNG/JPG only. The chat background covers chat pages; the home background appears on the home page only, above the chat background. Strength 0% is nearly native, 100% is clearest.',
 +  personalizationResetDone: 'Defaults restored',
    settingDialogAsideGeneralOptionLabel: 'General',
    settingDialogAsideDataOptionLabel: 'Data',
    avatarMenuSettingsDialogThemeItemLabel: 'Theme',
-@@ -143,7 +195,9 @@ export const en = {
+@@ -143,7 +203,10 @@ export const en = {
    thinkingSwitch: 'DeepThink',
    deactivatedSearchTooltip: 'Search the web when necessary',
    search: 'Search',
 -  uploadFile: 'Upload files',
++  sourceUnsupported: 'Not available for the current API source',
 +  uploadFile: 'File',
 +  takePhoto: 'Camera',
 +  album: 'Album',
    chatInputStopButtonTooltip: 'Stop',
    uploadMaxMBSize: 'File exceeds the size limit ({size} MB). Please adjust and try again.',
    uploadMaxFiles: 'You can upload up to {count} files',
-@@ -156,6 +210,7 @@ export const en = {
+@@ -156,6 +219,7 @@ export const en = {
    dragFileToUpload: 'Drop files here to upload',
    dragFileDesc: 'Up to {count} files, {size} MB each',
    voiceInput: 'Voice input',
@@ -4314,7 +5163,7 @@ index 2d49027..b933e1f 100644
    voiceInputTimer: 'Recording {seconds}s',
    voiceInputStop: 'Stop recording and transcribe',
    voiceInputCancel: 'Transcribing. Click to cancel',
-@@ -178,4 +233,28 @@ export const en = {
+@@ -178,4 +242,52 @@ export const en = {
    latestReminderLanguage: 'English',
    settingsLocaleZhCN: 'Simplified Chinese',
    settingsLocaleEnUS: 'English',
@@ -4328,7 +5177,9 @@ index 2d49027..b933e1f 100644
 +  consoleContextSection: 'Context used',
 +  consoleContextUsed: '{used} / {limit} tokens used',
 +  consoleCostSection: 'Session cost',
-+  consoleCostHint: 'Estimated at official rates (per 1M tokens): miss ¥2 · cache hit ¥0.5 · output ¥8',
++  consoleCostHint:
++    'Estimated at official rates (per 1M tokens): miss ¥2 · cache hit ¥0.5 · output ¥8',
++  consoleCostSiliconflow: 'SiliconFlow pricing is not wired yet; cost is not estimated',
 +  consoleReplies: '{count} replies',
 +  consoleEmpty: 'No usage data yet',
 +  consoleEmptyHint: 'Send a message and this panel will show token usage, context share and cost.',
@@ -4336,15 +5187,37 @@ index 2d49027..b933e1f 100644
 +  consoleCompress: 'Compress context',
 +  consoleCompressing: 'Compressing…',
 +  consoleCompressed: '{rounds} rounds compressed · ~{tokens} tokens',
-+  consoleCompressHint: 'Summarize earlier rounds, then send only the summary plus the latest {keep} rounds.',
++  consoleCompressHint:
++    'Summarize earlier rounds, then send only the summary plus the latest {keep} rounds.',
 +  consoleCompressNeedRounds: 'Need at least {rounds} rounds to compress',
 +  consoleUndoCompression: 'Undo compression',
 +  consoleCompressDone: 'Context compressed',
 +  consoleCompressEmpty: 'The model returned no summary. Please try again.',
 +  consoleCompressFailed: 'Compression failed. Please try again later.',
++  consoleSoulMode: 'Summoning mode',
++  consoleSoulModeShort: 'Summon',
++  consoleSoulModeDisable: 'Disable summoning',
++  consoleSoulModeEnabled: 'Summoning mode enabled',
++  consoleSoulModeDisabled: 'Summoning mode disabled',
++  consoleSiliconFlowChangeModel: 'Switch model',
++  consoleSiliconFlowModelChanged: 'Model changed',
++  consoleSiliconFlowKeyConfig: 'Configure SiliconFlow api-key',
++  consoleSiliconFlowKeyTitle: 'Configure SiliconFlow API Key',
++  consoleSiliconFlowKeyHint:
++    'Enter a SiliconFlow API key starting with pk- or sk-. It stays on this device.',
++  consoleSiliconFlowKeyInvalid: 'Invalid API key. It must start with pk- or sk-.',
++  consoleSiliconFlowKeySaved: 'SiliconFlow API key saved',
++  consoleSiliconFlowModelsTitle: 'Select model',
++  consoleSiliconFlowProvider: 'Provider',
++  consoleSiliconFlowProviderName: 'SiliconFlow',
++  consoleSiliconFlowApiUrl: 'API URL',
++  consoleSiliconFlowApiProtocol: 'API protocol',
++  consoleSiliconFlowModelsHint:
++    'These are the models available from this provider. Select one model.',
++  consoleSiliconFlowModelCount: '{count} models',
  } satisfies Record<keyof typeof zh, string>
 diff --git a/src/i18n/zh.ts b/src/i18n/zh.ts
-index d99f058..17d09e1 100644
+index d99f058..c84ad8c 100644
 --- a/src/i18n/zh.ts
 +++ b/src/i18n/zh.ts
 @@ -4,6 +4,15 @@ export const zh = {
@@ -4363,7 +5236,13 @@ index d99f058..17d09e1 100644
    untitledChat: '新对话',
    sessionLoading: '正在加载对话...',
    sessionListLoadFailed: '对话列表加载失败，请重试',
-@@ -92,6 +101,48 @@ export const zh = {
+@@ -88,10 +97,56 @@ export const zh = {
+   settingsTtsVoice: '朗读音色',
+   settingsTtsVoiceStella: '海星（女声）',
+   settingsTtsVoiceTide: '暗潮（男声）',
++  settingsTtsPitch: '朗读变调',
++  settingsTtsPitchHint: '仅影响朗读，0 为原声；正值升调、负值降调，范围 ±6 半音。',
+   settingsLocation: '位置信息',
    settingsLocationProvince: '请选择省份/地区',
    settingsLocationCity: '请选择市',
    settingsLocationRegion: '请选择国家或地区',
@@ -4392,7 +5271,8 @@ index d99f058..17d09e1 100644
 +  personalizationSaved: '已保存修改',
 +  personalizationGlass: '透明聊天框',
 +  personalizationGlassOpacity: '玻璃不透明度',
-+  personalizationGlassHint: '输入框与用户气泡的毛玻璃质感。0% 时聊天框完全透明、只剩文字，壁纸原样露出；100% 时是常规的半透明玻璃（不会变成实心色块）。',
++  personalizationGlassHint:
++    '输入框与用户气泡的毛玻璃质感。0% 时聊天框完全透明、只剩文字，壁纸原样露出；100% 时是常规的半透明玻璃（不会变成实心色块）。',
 +  personalizationGlassOffHint: '已关闭：输入框与气泡恢复为主题色实心色块。',
 +  uiBeautyMasterOffHint: '「UI 美化」总开关已关闭，可在上一层「通用设置」里打开。',
 +  uiBeautyGlassMeta: '输入框与消息气泡的半透明毛玻璃',
@@ -4407,23 +5287,25 @@ index d99f058..17d09e1 100644
 +  personalizationWallpaperCleared: '壁纸已清除',
 +  personalizationWallpaperVideoUnsupported: '主页背景仅支持静态图片',
 +  personalizationWallpaperOpacity: '背景强度',
-+  personalizationWallpaperHint: '启动背景与会话背景支持图片或无声循环视频，主页背景仅支持 PNG/JPG。会话背景用于会话页；主页背景只出现在主页，并叠在会话背景之上。背景强度 0% 接近原生、100% 最清楚。',
++  personalizationWallpaperHint:
++    '启动背景与会话背景支持图片或无声循环视频，主页背景仅支持 PNG/JPG。会话背景用于会话页；主页背景只出现在主页，并叠在会话背景之上。背景强度 0% 接近原生、100% 最清楚。',
 +  personalizationResetDone: '已恢复默认设置',
    settingDialogAsideGeneralOptionLabel: '通用设置',
    settingDialogAsideDataOptionLabel: '数据管理',
    avatarMenuSettingsDialogThemeItemLabel: '主题',
-@@ -135,7 +186,9 @@ export const zh = {
+@@ -135,7 +190,10 @@ export const zh = {
    thinkingSwitch: '深度思考',
    deactivatedSearchTooltip: '按需搜索网页',
    search: '智能搜索',
 -  uploadFile: '上传文件',
++  sourceUnsupported: '当前 API 来源不支持',
 +  uploadFile: '文件',
 +  takePhoto: '拍摄',
 +  album: '相册',
    chatInputStopButtonTooltip: '停止生成',
    uploadMaxMBSize: '单个文件大小超过限制（{size}MB），请调整后重试',
    uploadMaxFiles: '上传文件最多支持 {count} 个',
-@@ -148,6 +201,7 @@ export const zh = {
+@@ -148,6 +206,7 @@ export const zh = {
    dragFileToUpload: '文件拖动到此处即可上传',
    dragFileDesc: '最多 {count} 个，每个 {size}MB',
    voiceInput: '语音输入',
@@ -4431,7 +5313,7 @@ index d99f058..17d09e1 100644
    voiceInputTimer: '录音中 {seconds}s',
    voiceInputStop: '结束录音并转写',
    voiceInputCancel: '正在转写，点击取消',
-@@ -169,4 +223,28 @@ export const zh = {
+@@ -169,4 +228,49 @@ export const zh = {
    latestReminderLanguage: '中文',
    settingsLocaleZhCN: '简体中文',
    settingsLocaleEnUS: 'English',
@@ -4446,6 +5328,7 @@ index d99f058..17d09e1 100644
 +  consoleContextUsed: '已用 {used} / {limit} tokens',
 +  consoleCostSection: '本会话金额',
 +  consoleCostHint: '按官方价目估算（每百万 tokens）：未命中输入 ¥2 · 缓存命中 ¥0.5 · 输出 ¥8',
++  consoleCostSiliconflow: '硅基流动价格未接入，暂不估算金额',
 +  consoleReplies: '{count} 轮回复',
 +  consoleEmpty: '还没有用量数据',
 +  consoleEmptyHint: '发送一条消息后，这里会显示 token 用量、上下文占比与金额。',
@@ -4453,12 +5336,32 @@ index d99f058..17d09e1 100644
 +  consoleCompress: '压缩上下文',
 +  consoleCompressing: '压缩中…',
 +  consoleCompressed: '已压缩 {rounds} 轮 · 约 {tokens} tokens',
-+  consoleCompressHint: '把较早的轮次总结成摘要，之后只发送摘要 + 最近 {keep} 轮原文，降低上下文占用。',
++  consoleCompressHint:
++    '把较早的轮次总结成摘要，之后只发送摘要 + 最近 {keep} 轮原文，降低上下文占用。',
 +  consoleCompressNeedRounds: '至少 {rounds} 轮对话才能压缩',
 +  consoleUndoCompression: '撤销压缩',
 +  consoleCompressDone: '上下文已压缩',
 +  consoleCompressEmpty: '模型没有返回摘要，请重试',
 +  consoleCompressFailed: '压缩失败，请稍后重试',
++  consoleSoulMode: '开启招魂模式',
++  consoleSoulModeShort: '招魂',
++  consoleSoulModeDisable: '关闭招魂',
++  consoleSoulModeEnabled: '招魂模式已开启',
++  consoleSoulModeDisabled: '招魂模式已关闭',
++  consoleSiliconFlowChangeModel: '换模型',
++  consoleSiliconFlowModelChanged: '模型已切换',
++  consoleSiliconFlowKeyConfig: '配置硅基流动api-key',
++  consoleSiliconFlowKeyTitle: '配置硅基流动 API Key',
++  consoleSiliconFlowKeyHint: '请输入以 pk- 或 sk- 开头的硅基流动 API Key，Key 只保存在本机。',
++  consoleSiliconFlowKeyInvalid: 'API Key 格式不正确，需要以 pk- 或 sk- 开头。',
++  consoleSiliconFlowKeySaved: '硅基流动 API Key 已保存',
++  consoleSiliconFlowModelsTitle: '选择模型',
++  consoleSiliconFlowProvider: '提供商',
++  consoleSiliconFlowProviderName: '硅基流动',
++  consoleSiliconFlowApiUrl: 'API 地址',
++  consoleSiliconFlowApiProtocol: 'API 协议',
++  consoleSiliconFlowModelsHint: '以下是模型提供商的可用模型，请选择一个模型。',
++  consoleSiliconFlowModelCount: '共 {count} 个模型',
  } as const
 diff --git a/src/main.tsx b/src/main.tsx
 index 27cd0d3..a8a408e 100644
@@ -4478,11 +5381,384 @@ index 27cd0d3..a8a408e 100644
 +setupGlass()
  
  createRoot(document.getElementById('root') as HTMLElement).render(<App />)
+diff --git a/src/services/api/client.ts b/src/services/api/client.ts
+index d2d2e28..a177854 100644
+--- a/src/services/api/client.ts
++++ b/src/services/api/client.ts
+@@ -48,7 +48,13 @@ const isErrorBody = (value: unknown): value is ApiErrorBody =>
+   'error' in value &&
+   typeof (value as ApiErrorBody).error?.message === 'string'
+ 
+-const readErrorResponse = async (
++/** 硅基流动等 OpenAI 兼容接口的错误体：{ code, message, data } */
++const isMessageErrorBody = (value: unknown): value is { message: string } =>
++  typeof value === 'object' &&
++  value !== null &&
++  typeof (value as { message?: unknown }).message === 'string'
++
++export const readErrorResponse = async (
+   response: Response,
+   kind: 'http' | 'protocol' = 'http',
+   fallback = response.statusText
+@@ -59,6 +65,8 @@ const readErrorResponse = async (
+     const body: unknown = JSON.parse(text)
+     if (isErrorBody(body)) {
+       message = body.error.message
++    } else if (isMessageErrorBody(body)) {
++      message = body.message
+     }
+   } catch {
+     // 非 JSON 响应体直接展示原文
+diff --git a/src/services/api/providers/deepseek.ts b/src/services/api/providers/deepseek.ts
+new file mode 100644
+index 0000000..2cf71fa
+--- /dev/null
++++ b/src/services/api/providers/deepseek.ts
+@@ -0,0 +1,6 @@
++import { streamMessage as streamDeepseekMessage } from '../client.js'
++import type { StreamMessage } from './types.js'
++
++/** DeepSeek 官方 Anthropic 兼容接口（原有实现保持不变） */
++export const streamMessage: StreamMessage = (apiKey, body, signal) =>
++  streamDeepseekMessage(apiKey, body, signal)
+diff --git a/src/services/api/providers/index.ts b/src/services/api/providers/index.ts
+new file mode 100644
+index 0000000..e865935
+--- /dev/null
++++ b/src/services/api/providers/index.ts
+@@ -0,0 +1,16 @@
++import type { ProviderId, StreamMessage } from './types.js'
++import { streamMessage as streamDeepseek } from './deepseek.js'
++import { streamMessage as streamSiliconflow } from './siliconflow.js'
++
++export type { ProviderId, StreamMessage } from './types.js'
++
++/** 按 API 来源分发到对应适配器 */
++export const streamMessageForProvider = (
++  provider: ProviderId,
++  apiKey: string,
++  body: Parameters<StreamMessage>[1],
++  signal: Parameters<StreamMessage>[2]
++) =>
++  provider === 'siliconflow'
++    ? streamSiliconflow(apiKey, body, signal)
++    : streamDeepseek(apiKey, body, signal)
+diff --git a/src/services/api/providers/siliconflow.ts b/src/services/api/providers/siliconflow.ts
+new file mode 100644
+index 0000000..a1874c0
+--- /dev/null
++++ b/src/services/api/providers/siliconflow.ts
+@@ -0,0 +1,278 @@
++import { ApiError, readErrorResponse, request } from '../client.js'
++import { readServerSentEvents } from '../sse.js'
++import type { CreateMessageRequest, MessageUsage, StopReason } from '../types.js'
++import { SILICONFLOW_API_BASE, SILICONFLOW_MODELS } from '../../siliconflow.js'
++import { createId } from '../../../utils/id.js'
++import type { StreamMessage } from './types.js'
++
++const MAX_TOKENS = 8192
++
++/** 组合选项解析后的真实模型：这些模型不再走上层的 enable_thinking */
++const COMBO_MODELS = new Set(
++  SILICONFLOW_MODELS.flatMap((option) =>
++    option.combo ? [option.combo.thinkingOff, option.combo.thinkingOn] : []
++  )
++)
++
++/** 组合里走推理链的模型：保留 thinking_budget，但不需要 enable_thinking */
++const COMBO_REASONING_MODELS = new Set(
++  SILICONFLOW_MODELS.flatMap((option) => (option.combo ? [option.combo.thinkingOn] : []))
++)
++
++type OpenAiMessage = { role: 'system' | 'user' | 'assistant'; content: string }
++
++const isRecord = (value: unknown): value is Record<string, unknown> =>
++  value !== null && typeof value === 'object' && !Array.isArray(value)
++
++const isFiniteNumber = (value: unknown): value is number =>
++  typeof value === 'number' && Number.isFinite(value)
++
++/**
++ * 把本应用的消息格式转成 OpenAI Chat Completions 的文本消息：
++ * - 去掉 latest_reminder（DeepSeek 专有角色）
++ * - 只保留文本块；历史 thinking、工具调用、搜索结果都不回传
++ * - 硅基流动暂不支持附件。历史里只有附件的提问用一条说明占位，避免整轮上下文丢失。
++ */
++const toOpenAiMessages = (body: CreateMessageRequest): OpenAiMessage[] => {
++  const messages: OpenAiMessage[] = []
++  if (body.system.trim()) {
++    messages.push({ role: 'system', content: body.system })
++  }
++  for (const message of body.messages) {
++    if (message.role === 'latest_reminder') {
++      continue
++    }
++    if (message.role === 'user') {
++      if (typeof message.content === 'string') {
++        if (message.content) {
++          messages.push({ role: 'user', content: message.content })
++        }
++        continue
++      }
++      const text = message.content
++        .filter((block) => block.type === 'text')
++        .map((block) => block.text)
++        .join('')
++      if (text) {
++        messages.push({ role: 'user', content: text })
++      } else if (message.content.some((block) => block.type !== 'text')) {
++        messages.push({ role: 'user', content: '[附件内容在当前 API 来源下不可用]' })
++      }
++      continue
++    }
++    const text = message.content
++      .filter((block) => block.type === 'text')
++      .map((block) => block.text)
++      .join('')
++    if (text) {
++      messages.push({ role: 'assistant', content: text })
++    }
++  }
++  return messages
++}
++
++const thinkingParams = (
++  model: string,
++  thinking: CreateMessageRequest['thinking']
++): Record<string, unknown> => {
++  const budget = isFiniteNumber(thinking.budget_tokens)
++    ? Math.min(32768, Math.max(128, Math.round(thinking.budget_tokens)))
++    : undefined
++  const enabled = thinking.type === 'enabled'
++
++  if (COMBO_REASONING_MODELS.has(model)) {
++    return enabled && budget !== undefined ? { thinking_budget: budget } : {}
++  }
++  if (COMBO_MODELS.has(model)) {
++    return {}
++  }
++  return {
++    enable_thinking: enabled,
++    ...(enabled && budget !== undefined ? { thinking_budget: budget } : {}),
++  }
++}
++
++const readUsage = (value: unknown): MessageUsage | undefined => {
++  if (!isRecord(value)) {
++    return undefined
++  }
++  const prompt = isFiniteNumber(value.prompt_tokens) ? value.prompt_tokens : undefined
++  const output = isFiniteNumber(value.completion_tokens) ? value.completion_tokens : undefined
++  if (prompt === undefined || output === undefined) {
++    return undefined
++  }
++  const details = isRecord(value.prompt_tokens_details) ? value.prompt_tokens_details : undefined
++  const cacheRead =
++    (isFiniteNumber(value.prompt_cache_hit_tokens) ? value.prompt_cache_hit_tokens : undefined) ??
++    (isFiniteNumber(details?.cached_tokens) ? details.cached_tokens : undefined) ??
++    0
++  const cacheMiss =
++    (isFiniteNumber(value.prompt_cache_miss_tokens) ? value.prompt_cache_miss_tokens : undefined) ??
++    Math.max(0, prompt - cacheRead)
++  return {
++    input_tokens: cacheMiss,
++    cache_creation_input_tokens: 0,
++    cache_read_input_tokens: cacheRead,
++    output_tokens: output,
++  }
++}
++
++const streamErrorMessage = (chunk: unknown): string | null => {
++  if (!isRecord(chunk)) {
++    return null
++  }
++  if (isRecord(chunk.error) && typeof chunk.error.message === 'string') {
++    return chunk.error.message
++  }
++  // 硅基流动的错误帧通常是 { code, message, data }，正常流帧不会带顶层 message
++  if (!('choices' in chunk) && typeof chunk.message === 'string') {
++    return chunk.message
++  }
++  return null
++}
++
++const stopReasonOf = (reason: string | null): StopReason => {
++  if (!reason || reason === 'stop' || reason === 'eos') {
++    return 'end_turn'
++  }
++  if (reason === 'length') {
++    return 'max_tokens'
++  }
++  if (reason === 'content_filter') {
++    return 'refusal'
++  }
++  return 'tool_use'
++}
++
++/** 硅基流动 OpenAI Chat Completions 流式适配器，对外产出与 DeepSeek 相同的 MessageStreamEvent */
++export const streamMessage: StreamMessage = async function* (apiKey, body, signal) {
++  const response = await request(`${SILICONFLOW_API_BASE}/chat/completions`, {
++    method: 'POST',
++    headers: {
++      Authorization: `Bearer ${apiKey}`,
++      'Content-Type': 'application/json',
++      Accept: 'text/event-stream',
++    },
++    body: JSON.stringify({
++      model: body.model,
++      messages: toOpenAiMessages(body),
++      stream: true,
++      stream_options: { include_usage: true },
++      max_tokens: MAX_TOKENS,
++      ...thinkingParams(body.model, body.thinking),
++    }),
++    signal,
++  })
++  const contentType = response.headers.get('Content-Type') ?? ''
++  if (!response.body || !contentType.includes('text/event-stream')) {
++    throw await readErrorResponse(response, 'protocol', '非事件流响应')
++  }
++
++  yield {
++    type: 'message_start',
++    message: {
++      id: createId(),
++      model: body.model,
++    },
++  }
++
++  let currentType: 'thinking' | 'text' | null = null
++  let currentIndex = -1
++  let nextIndex = 0
++  let finishReason: string | null = null
++  let usage: MessageUsage | undefined
++  let done = false
++
++  for await (const event of readServerSentEvents(response.body, signal)) {
++    const raw = event.data.trim()
++    if (!raw) {
++      continue
++    }
++    if (raw === '[DONE]') {
++      done = true
++      break
++    }
++    let chunk: unknown
++    try {
++      chunk = JSON.parse(raw)
++    } catch {
++      continue
++    }
++    const errorMessage = streamErrorMessage(chunk)
++    if (errorMessage) {
++      throw new ApiError('stream', errorMessage)
++    }
++    if (!isRecord(chunk)) {
++      continue
++    }
++    const nextUsage = readUsage(chunk.usage)
++    if (nextUsage) {
++      usage = nextUsage
++    }
++    const choices = Array.isArray(chunk.choices) ? chunk.choices : []
++    const choice = choices[0]
++    if (!isRecord(choice)) {
++      continue
++    }
++    if (typeof choice.finish_reason === 'string' && choice.finish_reason) {
++      finishReason = choice.finish_reason
++    }
++    const delta = isRecord(choice.delta) ? choice.delta : null
++    if (!delta) {
++      continue
++    }
++    const reasoning = typeof delta.reasoning_content === 'string' ? delta.reasoning_content : ''
++    if (reasoning) {
++      if (currentType !== 'thinking') {
++        if (currentType !== null) {
++          yield { type: 'content_block_stop', index: currentIndex }
++        }
++        currentIndex = nextIndex++
++        currentType = 'thinking'
++        yield {
++          type: 'content_block_start',
++          index: currentIndex,
++          content_block: { type: 'thinking', thinking: '', signature: '' },
++        }
++      }
++      yield {
++        type: 'content_block_delta',
++        index: currentIndex,
++        delta: { type: 'thinking_delta', thinking: reasoning },
++      }
++    }
++    const content = typeof delta.content === 'string' ? delta.content : ''
++    if (content) {
++      if (currentType !== 'text') {
++        if (currentType !== null) {
++          yield { type: 'content_block_stop', index: currentIndex }
++        }
++        currentIndex = nextIndex++
++        currentType = 'text'
++        yield {
++          type: 'content_block_start',
++          index: currentIndex,
++          content_block: { type: 'text', text: '' },
++        }
++      }
++      yield {
++        type: 'content_block_delta',
++        index: currentIndex,
++        delta: { type: 'text_delta', text: content },
++      }
++    }
++  }
++
++  if (currentType !== null) {
++    yield { type: 'content_block_stop', index: currentIndex }
++  }
++  if (!done) {
++    throw new ApiError('interrupted', '')
++  }
++  yield {
++    type: 'message_delta',
++    delta: { stop_reason: stopReasonOf(finishReason), stop_sequence: null },
++    usage,
++  }
++  yield { type: 'message_stop' }
++}
+diff --git a/src/services/api/providers/types.ts b/src/services/api/providers/types.ts
+new file mode 100644
+index 0000000..b5a2c2f
+--- /dev/null
++++ b/src/services/api/providers/types.ts
+@@ -0,0 +1,11 @@
++import type { CreateMessageRequest, MessageStreamEvent } from '../types.js'
++
++/** 聊天 API 来源 */
++export type ProviderId = 'deepseek' | 'siliconflow'
++
++/** 统一的消息流入口：不同来源在内部转换请求/响应，但对上层产出相同事件 */
++export type StreamMessage = (
++  apiKey: string,
++  body: CreateMessageRequest,
++  signal: AbortSignal
++) => AsyncGenerator<MessageStreamEvent>
 diff --git a/src/services/api/types.ts b/src/services/api/types.ts
-index 57345b0..08b5704 100644
+index 57345b0..db9ffc3 100644
 --- a/src/services/api/types.ts
 +++ b/src/services/api/types.ts
-@@ -176,9 +176,15 @@ export type CreateMessageRequest = {
+@@ -4,7 +4,8 @@
+  * 声明 deepseek_web_search / deepseek_read_url 或设置 safety_check.level 为 high 时进入扩展模式。
+  */
+ 
+-export type ChatModel = 'deepseek-flash' | 'deepseek-v4-pro'
++/** DeepSeek 官方模型名，或硅基流动的真实模型 ID（组合选项在请求前解析） */
++export type ChatModel = string
+ 
+ // ---------- 响应：内容块 ----------
+ 
+@@ -176,9 +177,15 @@ export type CreateMessageRequest = {
    model: ChatModel
    system: string
    messages: MessageParam[]
@@ -4514,6 +5790,31 @@ index a1f58ea..eecdef8 100644
  export const saveSession = async (session: Session, files: StoredFile[] = []): Promise<void> => {
    const summary = storedSummary(session)
    const tx = (await getDB()).transaction(['sessions', 'sessionSummaries', 'files'], 'readwrite')
+diff --git a/src/services/chat/describe.ts b/src/services/chat/describe.ts
+index 39ac0fa..0df4c88 100644
+--- a/src/services/chat/describe.ts
++++ b/src/services/chat/describe.ts
+@@ -7,7 +7,7 @@ export type Notice = {
+   /** 模板答复使用正文样式；其余统一为红色错误提示。 */
+   presentation?: 'response'
+   /** 需要用户处理的问题附带的操作 */
+-  action?: 'apiKey' | 'topUp'
++  action?: 'apiKey' | 'siliconflowKey' | 'topUp'
+ }
+ 
+ const getTemplateText = (reply: AssistantMessage) =>
+@@ -33,7 +33,10 @@ export const describeReply = (reply: AssistantMessage): Notice | null => {
+     }
+     switch (classifyStatus(status)) {
+       case 'unauthorized':
+-        return { text: translate('replyInvalidApiKey'), action: 'apiKey' }
++        return {
++          text: translate('replyInvalidApiKey'),
++          action: reply.provider === 'siliconflow' ? 'siliconflowKey' : 'apiKey',
++        }
+       case 'insufficientBalance':
+         return { text: translate('replyInsufficientBalance'), action: 'topUp' }
+       case 'rateLimited':
 diff --git a/src/services/chat/pins.ts b/src/services/chat/pins.ts
 new file mode 100644
 index 0000000..02819d7
@@ -4570,7 +5871,7 @@ index 0000000..02819d7
 +  return { pinned, others: sessions.filter((session) => !pinnedSet.has(session.id)) }
 +}
 diff --git a/src/services/chat/reply.ts b/src/services/chat/reply.ts
-index 85322eb..2fde7a7 100644
+index 85322eb..5a00225 100644
 --- a/src/services/chat/reply.ts
 +++ b/src/services/chat/reply.ts
 @@ -6,15 +6,28 @@ import type {
@@ -4625,7 +5926,7 @@ index 85322eb..2fde7a7 100644
        return []
      }
      return block.type === 'thinking' && block.startedAt !== undefined && block.endedAt === undefined
-@@ -164,7 +182,26 @@ export const getReplyText = (reply: AssistantMessage) =>
+@@ -164,13 +182,33 @@ export const getReplyText = (reply: AssistantMessage) =>
    reply.blocks.map((block) => (block.type === 'text' ? block.text : '')).join('')
  
  /**
@@ -4653,7 +5954,14 @@ index 85322eb..2fde7a7 100644
   * 末条限制由调用方判断，拒绝和客户端工具调用不能续写。
   * 本轮含服务端工具调用或结果（含 READ_LINK 和孤立结果块）的回复不能续写。
   * 服务端模板提示不能作为续写前缀。
-@@ -184,10 +221,17 @@ export const canContinueReply = (reply: AssistantMessage): boolean => {
+  */
+ export const canContinueReply = (reply: AssistantMessage): boolean => {
+   if (
++    reply.provider === 'siliconflow' ||
+     !reply.prefix ||
+     reply.stopReason === 'refusal' ||
+     reply.stopReason === 'tool_use' ||
+@@ -184,10 +222,17 @@ export const canContinueReply = (reply: AssistantMessage): boolean => {
    ) {
      return false
    }
@@ -4675,7 +5983,7 @@ index 85322eb..2fde7a7 100644
  }
  
  /**
-@@ -296,6 +340,43 @@ export const getContextRounds = (history: Message[]): [UserMessage, AssistantMes
+@@ -296,6 +341,45 @@ export const getContextRounds = (history: Message[]): [UserMessage, AssistantMes
    return rounds
  }
  
@@ -4691,7 +5999,9 @@ index 85322eb..2fde7a7 100644
 + * 只保留最新的 MAX_DOCUMENT_BLOCKS 个 document 块，更早的替换为文字说明。
 + * messages 末尾是本轮提问，因此优先保留本轮附件。返回被省略的块数，供界面提示。
 + */
-+const pruneDocumentBlocks = (messages: MessageParam[]): { messages: MessageParam[]; omitted: number } => {
++const pruneDocumentBlocks = (
++  messages: MessageParam[]
++): { messages: MessageParam[]; omitted: number } => {
 +  let budget = MAX_DOCUMENT_BLOCKS
 +  let omitted = 0
 +  for (let i = messages.length - 1; i >= 0; i--) {
@@ -4719,7 +6029,7 @@ index 85322eb..2fde7a7 100644
  /**
   * 把会话转成请求的 messages：只保留「提问 + 有回答的回复」成对的轮次，最后接上本轮提问。
   * 失败或没有回答的轮次不进上下文。续写时末尾再带上本轮 assistant。
-@@ -305,7 +386,8 @@ export const toRequestMessages = (
+@@ -305,7 +389,8 @@ export const toRequestMessages = (
    question: UserMessage,
    prefix?: AssistantMessage,
    thinking = prefix?.thinking ?? false,
@@ -4729,7 +6039,7 @@ index 85322eb..2fde7a7 100644
  ): MessageParam[] => {
    const messages: MessageParam[] = []
    let previousReminder: string | undefined
-@@ -316,16 +398,43 @@ export const toRequestMessages = (
+@@ -316,16 +401,43 @@ export const toRequestMessages = (
        previousReminder = reminder
      }
    }
@@ -4777,7 +6087,7 @@ index 85322eb..2fde7a7 100644
    if (prefix?.prefix) {
      const assistant = toAssistantParam(prefix, true, thinking)
      // 没有非空白正文或有效思考时直接重发原问题，避免服务端拒绝空 Prefill。
-@@ -339,7 +448,12 @@ export const toRequestMessages = (
+@@ -339,7 +451,12 @@ export const toRequestMessages = (
        messages.push(assistant)
      }
    }
@@ -4930,11 +6240,17 @@ index 0000000..23a6b8f
 +  return hits.sort((a, b) => b.session.updatedAt - a.session.updatedAt).slice(0, limit)
 +}
 diff --git a/src/services/chat/store.ts b/src/services/chat/store.ts
-index 32e74a5..e7c1a6a 100644
+index 32e74a5..c1bf39e 100644
 --- a/src/services/chat/store.ts
 +++ b/src/services/chat/store.ts
-@@ -4,7 +4,9 @@ import { ApiError, streamMessage } from '../api/client.js'
+@@ -1,10 +1,14 @@
+ import { create } from 'zustand'
+ import { createId } from '../../utils/id.js'
+-import { ApiError, streamMessage } from '../api/client.js'
++import { ApiError } from '../api/client.js'
++import { streamMessageForProvider, type ProviderId } from '../api/providers/index.js'
  import type { ChatModel, CreateMessageRequest } from '../api/types.js'
++import { resolveSiliconflowRoute } from '../siliconflow.js'
  import { extractFileIds, getFileErrorCode, isRetryableApiError } from '../api/errors.js'
  import { cancelUpload, describeUploadError, uploadAttachment, useUploads } from '../attachments.js'
 -import { useSettings } from '../settings.js'
@@ -4944,7 +6260,7 @@ index 32e74a5..e7c1a6a 100644
  import { appendBranch, getVisibleMessages, normalizeSession, selectVersion } from './branches.js'
  import * as db from './db.js'
  import {
-@@ -19,6 +21,7 @@ import {
+@@ -19,6 +23,7 @@ import {
    applyEvent,
    canContinueReply,
    getContextRounds,
@@ -4952,7 +6268,7 @@ index 32e74a5..e7c1a6a 100644
    settleReply,
    toRequestMessages,
  } from './reply.js'
-@@ -28,6 +31,7 @@ import {
+@@ -28,6 +33,7 @@ import {
    type FileAttachment,
    type Message,
    type Session,
@@ -4960,7 +6276,7 @@ index 32e74a5..e7c1a6a 100644
    type SessionSummary,
    type UserMessage,
  } from './types.js'
-@@ -36,10 +40,30 @@ import {
+@@ -36,10 +42,30 @@ import {
  const MODEL: ChatModel = 'deepseek-flash'
  /** 所有生成请求统一携带的助手身份说明 */
  const SYSTEM_PROMPT = '该助手为DeepSeek，由深度求索公司创造。'
@@ -4993,7 +6309,42 @@ index 32e74a5..e7c1a6a 100644
  /** 服务端判定 file_id 失效后，重新补传并重发的最多次数（不含首次请求） */
  const FILE_RETRY_LIMIT = 2
  /** 退避基数，第 n 次重试等待 2^n 倍；连续失败达到上限就放弃，把原始报错展示出来 */
-@@ -73,6 +97,8 @@ type ChatState = {
+@@ -59,6 +85,34 @@ const serverTools = (search: boolean): CreateMessageRequest['tools'] => {
+ /** 允许自动补标题的请求；手动重命名后取消本轮标题写入，包含主动清空标题的情况。 */
+ const titleRequests = new Set<AbortController>()
+ 
++const activeProviderOf = (settings: ReturnType<typeof useSettings.getState>): ProviderId =>
++  settings.provider === 'siliconflow' && settings.siliconflowModel ? 'siliconflow' : 'deepseek'
++
++const activeModelOf = (
++  settings: ReturnType<typeof useSettings.getState>,
++  thinking: boolean
++): ChatModel => {
++  if (activeProviderOf(settings) === 'siliconflow' && settings.siliconflowModel) {
++    return (
++      resolveSiliconflowRoute(settings.siliconflowModel, { thinking, hasAttachments: false })
++        ?.model ?? MODEL
++    )
++  }
++  return MODEL
++}
++
++/** 硅基流动没有官方标题字段，用提问首行截一段兜底 */
++const fallbackSessionTitle = (content: string): string => {
++  const line = content
++    .split(/\r?\n/)
++    .map((item) => item.trim())
++    .find(Boolean)
++  if (!line) {
++    return ''
++  }
++  return line.length > 24 ? `${line.slice(0, 24)}…` : line
++}
++
+ type ChatState = {
+   ready: boolean
+   initError: boolean
+@@ -73,6 +127,8 @@ type ChatState = {
    activeId: string | null
    /** 正在生成回复的会话 */
    streaming: Record<string, AbortController>
@@ -5002,7 +6353,7 @@ index 32e74a5..e7c1a6a 100644
  }
  
  export const useChatStore = create<ChatState>(() => ({
-@@ -85,6 +111,7 @@ export const useChatStore = create<ChatState>(() => ({
+@@ -85,6 +141,7 @@ export const useChatStore = create<ChatState>(() => ({
    sessionSaveErrors: {},
    activeId: null,
    streaming: {},
@@ -5010,7 +6361,89 @@ index 32e74a5..e7c1a6a 100644
  }))
  
  const { getState: get, setState: set } = useChatStore
-@@ -994,16 +1021,24 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
+@@ -255,14 +312,17 @@ export const bindChatPersistence = () => {
+ 
+ /** 按当前开关创建回复：深度思考对应 thinking，智能搜索控制 deepseek_web_search。 */
+ const createReply = (): AssistantMessage => {
+-  const { thinking, search } = useSettings.getState()
++  const settings = useSettings.getState()
++  const provider = activeProviderOf(settings)
++  const { thinking } = settings
+   return {
+     id: createId(),
+     role: 'assistant',
+     createdAt: Date.now(),
+-    model: MODEL,
++    model: activeModelOf(settings, thinking),
++    provider,
+     thinking,
+-    search,
++    search: provider === 'deepseek' ? settings.search : false,
+     prefix: true,
+     status: 'pending',
+     blocks: [],
+@@ -554,6 +614,10 @@ export const sendMessage = (targetSessionId: string | null) => {
+     return false
+   }
+   const { text, files } = prepared
++  if (useSettings.getState().provider === 'siliconflow' && files.length > 0) {
++    showToast({ key: 'sourceUnsupported' })
++    return false
++  }
+   const now = Date.now()
+   let sessionId = targetSessionId
+   if (
+@@ -631,6 +695,10 @@ export const regenerateReply = (sessionId: string, messageId?: string) => {
+   if (question?.role !== 'user' || path[index]?.role !== 'assistant') {
+     return
+   }
++  if (useSettings.getState().provider === 'siliconflow' && question.files.length > 0) {
++    showToast({ key: 'sourceUnsupported' })
++    return
++  }
+   const history = path.slice(0, index - 1)
+   const reply = createReply()
+   updateSession(sessionId, (s) => ({
+@@ -657,6 +725,10 @@ export const editMessage = (sessionId: string, messageId: string, content: strin
+   if (previous?.role !== 'user' || (!text && previous.files.length === 0)) {
+     return false
+   }
++  if (useSettings.getState().provider === 'siliconflow' && previous.files.length > 0) {
++    showToast({ key: 'sourceUnsupported' })
++    return false
++  }
+   const question: UserMessage = {
+     id: createId(),
+     role: 'user',
+@@ -701,6 +773,7 @@ export const continueReply = (sessionId: string, messageId: string) => {
+     question?.role !== 'user' ||
+     previous?.role !== 'assistant' ||
+     previous.id !== messageId ||
++    previous.provider === 'siliconflow' ||
+     !canContinueReply(previous)
+   ) {
+     return
+@@ -960,6 +1033,7 @@ const waitForRetry = (attempt: number, signal: AbortSignal) =>
+  * 服务端判定 file_id 失效时重新补传后重发，退避重试且次数有上限，超过则按原始报错收尾。
+  */
+ const streamReply = async (sessionId: string, initial: AssistantMessage, request: Request) => {
++  const provider = initial.provider ?? 'deepseek'
+   const controller = new AbortController()
+   if (!getSession(sessionId)?.title) {
+     titleRequests.add(controller)
+@@ -980,7 +1054,10 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
+       let preparing = true
+       let receivedContent = false
+       try {
+-        const prepared = await prepareFiles(sessionId, request, controller.signal)
++        const prepared =
++          provider === 'siliconflow'
++            ? refreshRequest(sessionId, request)
++            : await prepareFiles(sessionId, request, controller.signal)
+         preparing = false
+         // 附件就绪后获取本轮信息；续写沿用原回答快照，重新生成的快照独立保存。
+         const latestReminder = prepared.prefix
+@@ -994,18 +1071,29 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
            prepared.question,
            prepared.prefix,
            initial.thinking ?? false,
@@ -5018,14 +6451,16 @@ index 32e74a5..e7c1a6a 100644
 +          latestReminder,
 +          getSession(sessionId)?.compressed
          )
+-        const events = streamMessage(
+-          useSettings.getState().apiKey ?? '',
 +        const settings = useSettings.getState()
 +        // 个性化：自定义系统提示词留空时沿用内置默认；思考强度映射到 budget_tokens
 +        const system = settings.systemPrompt.trim() || SYSTEM_PROMPT
 +        const budget =
 +          THINKING_BUDGETS[settings.thinkingLevel] ?? THINKING_BUDGETS[DEFAULT_THINKING_LEVEL]
-         const events = streamMessage(
--          useSettings.getState().apiKey ?? '',
-+          settings.apiKey ?? '',
++        const events = streamMessageForProvider(
++          provider,
++          provider === 'siliconflow' ? (settings.siliconflowKey ?? '') : (settings.apiKey ?? ''),
            {
              model: initial.model ?? MODEL,
 -            system: SYSTEM_PROMPT,
@@ -5033,19 +6468,58 @@ index 32e74a5..e7c1a6a 100644
              messages,
 -            thinking: { type: initial.thinking ? 'enabled' : 'disabled' },
 -            safety_check: SAFETY_CHECK,
+-            tools: serverTools(initial.search ?? false),
+-            ...(titleRequests.has(controller) ? { title: { enabled: true } } : {}),
 +            thinking: initial.thinking
 +              ? { type: 'enabled', budget_tokens: budget }
 +              : { type: 'disabled' },
 +            safety_check: safetyCheckOf(settings.contentGuard),
-             tools: serverTools(initial.search ?? false),
-             ...(titleRequests.has(controller) ? { title: { enabled: true } } : {}),
++            tools: provider === 'deepseek' ? serverTools(initial.search ?? false) : [],
++            ...(provider === 'deepseek' && titleRequests.has(controller)
++              ? { title: { enabled: true } }
++              : {}),
            },
-@@ -1090,5 +1125,100 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
+           controller.signal
+         )
+@@ -1032,6 +1120,18 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
+           }
+         }
+         reply = settleReply(reply, 'done', Date.now())
++        if (
++          provider === 'siliconflow' &&
++          titleRequests.has(controller) &&
++          !controller.signal.aborted &&
++          !get().importingHistory
++        ) {
++          const title = fallbackSessionTitle(prepared.question.content)
++          if (title) {
++            updateSession(sessionId, (session) => (session.title ? session : { ...session, title }))
++          }
++          titleRequests.delete(controller)
++        }
+         break
+       } catch (error) {
+         if (controller.signal.aborted) {
+@@ -1049,6 +1149,7 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
+         }
+         // 附件失效：重新补传后重发。收到过内容块（含丢弃的客户端工具）后不自动重发。
+         if (
++          provider === 'deepseek' &&
+           attempt < FILE_RETRY_LIMIT &&
+           !receivedContent &&
+           reuploadInvalidatedFiles(sessionId, request, error)
+@@ -1090,5 +1191,114 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
        ),
      }))
      persist(sessionId)
 +    // 自动朗读：仅在正常完成（非中断/非错误）且开关打开时朗读本轮回答
-+    if (useSettings.getState().autoRead && reply.status === 'done' && !controller.signal.aborted) {
++    const settings = useSettings.getState()
++    if (
++      settings.provider === 'deepseek' &&
++      settings.autoRead &&
++      reply.status === 'done' &&
++      !controller.signal.aborted
++    ) {
 +      const text = getReplyText(reply).trim()
 +      if (text) {
 +        toggleReadAloud(reply.id, text, (error) => showToast(describeReadAloudError(error)))
@@ -5063,7 +6537,12 @@ index 32e74a5..e7c1a6a 100644
 + */
 +export const compressContext = async (sessionId: string): Promise<boolean> => {
 +  const session = getSession(sessionId)
-+  if (!session || get().importingHistory || get().compressing[sessionId] || getStreamController(sessionId)) {
++  if (
++    !session ||
++    get().importingHistory ||
++    get().compressing[sessionId] ||
++    getStreamController(sessionId)
++  ) {
 +    return false
 +  }
 +  const rounds = getContextRounds(getVisibleMessages(session))
@@ -5078,7 +6557,9 @@ index 32e74a5..e7c1a6a 100644
 +    return false
 +  }
 +  const settings = useSettings.getState()
-+  if (!settings.apiKey) {
++  const provider = activeProviderOf(settings)
++  const apiKey = provider === 'siliconflow' ? settings.siliconflowKey : settings.apiKey
++  if (!apiKey) {
 +    return false
 +  }
 +
@@ -5086,10 +6567,11 @@ index 32e74a5..e7c1a6a 100644
 +  try {
 +    const controller = new AbortController()
 +    let summary = ''
-+    const events = streamMessage(
-+      settings.apiKey,
++    const events = streamMessageForProvider(
++      provider,
++      apiKey,
 +      {
-+        model: MODEL,
++        model: activeModelOf(settings, false),
 +        system: COMPRESS_SYSTEM_PROMPT,
 +        messages: [{ role: 'user', content: `${COMPRESS_INSTRUCTION}\n${transcript}` }],
 +        thinking: { type: 'disabled' },
@@ -5141,12 +6623,30 @@ index 32e74a5..e7c1a6a 100644
 +  })
 +  persist(sessionId)
 +}
-\ No newline at end of file
 diff --git a/src/services/chat/types.ts b/src/services/chat/types.ts
-index e0df097..b57f132 100644
+index e0df097..d295d0f 100644
 --- a/src/services/chat/types.ts
 +++ b/src/services/chat/types.ts
-@@ -105,6 +105,22 @@ export type AssistantMessage = MessageBranch & {
+@@ -1,5 +1,6 @@
+ import type { TranslationMessage } from '../../i18n/index.js'
+ import type { ApiErrorKind } from '../api/client.js'
++import type { ProviderId } from '../api/providers/types.js'
+ import type {
+   ChatModel,
+   MessageUsage,
+@@ -75,8 +76,10 @@ export type AssistantMessage = MessageBranch & {
+   id: string
+   role: 'assistant'
+   createdAt: number
+-  /** 未记录模型时为 null，续写使用当前默认模型。 */
++  /** 实际使用的模型；未记录模型时为 null，续写使用当前默认模型。 */
+   model: ChatModel | null
++  /** 请求时的 API 来源；旧消息缺省按 DeepSeek 处理。 */
++  provider?: ProviderId
+   /** 请求时是否开启深度思考 */
+   thinking?: boolean
+   /** 请求时是否声明 deepseek_web_search；关闭时仍声明 deepseek_read_url */
+@@ -105,6 +108,22 @@ export type AssistantMessage = MessageBranch & {
  
  export type Message = UserMessage | AssistantMessage
  
@@ -5169,7 +6669,7 @@ index e0df097..b57f132 100644
  export type Session = {
    id: string
    title: string
-@@ -114,6 +130,8 @@ export type Session = {
+@@ -114,6 +133,8 @@ export type Session = {
    messages: Message[]
    /** undefined 表示线性消息列表；null 表示空会话。 */
    rootMessageId?: string | null
@@ -5320,10 +6820,18 @@ index 0000000..8876373
 +  return `¥${value.toFixed(2)}`
 +}
 diff --git a/src/services/settings.ts b/src/services/settings.ts
-index 078543b..9ed0a66 100644
+index 078543b..3c7f964 100644
 --- a/src/services/settings.ts
 +++ b/src/services/settings.ts
-@@ -7,7 +7,14 @@ export type Locale = 'zh-CN' | 'en-US'
+@@ -1,5 +1,7 @@
+ import { create } from 'zustand'
+ import type { TtsVoice } from './api/speech.js'
++import type { ProviderId } from './api/providers/types.js'
++import { isSiliconflowKey, isSiliconflowModelId, readSiliconflowSelection } from './siliconflow.js'
+ import { normalizeLocation, type UserLocation } from './location.js'
+ 
+ export type Locale = 'zh-CN' | 'en-US'
+@@ -7,29 +9,79 @@ export type Locale = 'zh-CN' | 'en-US'
  /** 主题偏好；默认跟随系统 */
  export type ThemePreference = 'light' | 'dark' | 'system'
  
@@ -5338,8 +6846,18 @@ index 078543b..9ed0a66 100644
 +/** 本机设置，存 localStorage：API Key、语言、主题、位置、朗读音色、深度思考与智能搜索开关、侧边栏收起状态、个性化 */
  type Settings = {
    apiKey: string | null
++  /** 硅基流动 API Key：只用于控制台的“招魂模式”入口，和 DeepSeek Key 分开存 */
++  siliconflowKey: string | null
++  /** 当前聊天走哪个 API 来源 */
++  provider: ProviderId
++  /** 当前选中的硅基流动模型选项 ID；组合项是合成 ID */
++  siliconflowModel: string | null
    locale: Locale
-@@ -17,6 +24,22 @@ type Settings = {
+   themePreference: ThemePreference
+   location: UserLocation | null
+   ttsVoice: TtsVoice
++  /** 朗读变调：半音，-6..+6，0 = 原声 */
++  ttsPitch: number
    thinking: boolean
    search: boolean
    siderCollapsed: boolean
@@ -5362,7 +6880,15 @@ index 078543b..9ed0a66 100644
  }
  
  const KEYS = {
-@@ -28,8 +51,23 @@ const KEYS = {
+   apiKey: 'chat-demo:api-key',
++  siliconflowKey: 'chat-demo:siliconflow-key',
++  provider: 'chat-demo:provider',
++  siliconflowModel: 'chat-demo:model:siliconflow',
+   locale: 'chat-demo:locale',
+   location: 'chat-demo:location',
+   themePreference: 'chat-demo:theme-preference',
+   ttsVoice: 'chat-demo:tts-voice',
++  ttsPitch: 'chat-demo:tts-pitch',
    thinking: 'chat-demo:thinking',
    search: 'chat-demo:search',
    siderCollapsed: 'chat-demo:sider-collapsed',
@@ -5386,7 +6912,7 @@ index 078543b..9ed0a66 100644
  const read = (key: string) => {
    try {
      return localStorage.getItem(key)
-@@ -84,8 +122,53 @@ const initialThemePreference = (): ThemePreference => {
+@@ -84,19 +136,114 @@ const initialThemePreference = (): ThemePreference => {
    return saved === 'light' || saved === 'dark' ? saved : 'system'
  }
  
@@ -5394,6 +6920,54 @@ index 078543b..9ed0a66 100644
 -const initialTtsVoice = (): TtsVoice => (read(KEYS.ttsVoice) === 'tide' ? 'tide' : 'stella')
 +/** 未保存过时使用 tide（暗潮）；显式选过 stella（海星）的保留 */
 +const initialTtsVoice = (): TtsVoice => (read(KEYS.ttsVoice) === 'stella' ? 'stella' : 'tide')
++
++/** 朗读变调范围与步长（半音） */
++export const TTS_PITCH_MIN = -6
++export const TTS_PITCH_MAX = 6
++export const TTS_PITCH_STEP = 0.5
++
++const clampTtsPitch = (value: number): number => {
++  if (!Number.isFinite(value)) {
++    return 0
++  }
++  const stepped = Math.round(value / TTS_PITCH_STEP) * TTS_PITCH_STEP
++  return Math.min(TTS_PITCH_MAX, Math.max(TTS_PITCH_MIN, stepped))
++}
++
++/** 未保存过时为 0（原声） */
++const initialTtsPitch = (): number => clampTtsPitch(Number.parseFloat(read(KEYS.ttsPitch) ?? ''))
+ 
+-export const useSettings = create<Settings>(() => ({
+-  apiKey: read(KEYS.apiKey),
+-  locale: initialLocale(),
+-  location: initialLocation(),
+-  themePreference: initialThemePreference(),
+-  ttsVoice: initialTtsVoice(),
+-  thinking: read(KEYS.thinking) === 'true',
+-  search: read(KEYS.search) === 'true',
+-  siderCollapsed: read(KEYS.siderCollapsed) === 'true',
+-}))
++const initialSiliconflowModel = (): string | null => {
++  const saved = read(KEYS.siliconflowModel)
++  if (isSiliconflowModelId(saved)) {
++    return saved
++  }
++  // 兼容之前多选缓存：升级时取第一个可选模型作为单模型
++  return readSiliconflowSelection()[0] ?? null
++}
++
++const initialProvider = (siliconflowModel: string | null): ProviderId => {
++  const saved = read(KEYS.provider)
++  const configured = isSiliconflowKey(read(KEYS.siliconflowKey)) && siliconflowModel !== null
++  if (saved === 'deepseek') {
++    return 'deepseek'
++  }
++  if (saved === 'siliconflow') {
++    return configured ? 'siliconflow' : 'deepseek'
++  }
++  // 首次接入 provider：之前已经配好 Key 和模型（“招魂模式”空壳）的用户直接沿用
++  return configured ? 'siliconflow' : 'deepseek'
++}
 +
 +/** 默认 standard：只走平台默认检查，且保留被拒内容，避免证据整理时整段回答被销毁 */
 +const initialContentGuard = (): ContentGuard =>
@@ -5439,22 +7013,73 @@ index 078543b..9ed0a66 100644
 +    return { glassOn: DEFAULT_GLASS.on, glassOpacity: DEFAULT_GLASS.opacity }
 +  }
 +}
- 
- export const useSettings = create<Settings>(() => ({
-   apiKey: read(KEYS.apiKey),
-@@ -96,6 +179,11 @@ export const useSettings = create<Settings>(() => ({
-   thinking: read(KEYS.thinking) === 'true',
-   search: read(KEYS.search) === 'true',
-   siderCollapsed: read(KEYS.siderCollapsed) === 'true',
-+  systemPrompt: read(KEYS.systemPrompt) ?? '',
-+  thinkingLevel: initialThinkingLevel(),
-+  autoRead: read(KEYS.autoRead) === 'true',
-+  contentGuard: initialContentGuard(),
-+  ...initialGlass(),
- }))
++
++export const useSettings = create<Settings>(() => {
++  const siliconflowModel = initialSiliconflowModel()
++  return {
++    apiKey: read(KEYS.apiKey),
++    siliconflowKey: read(KEYS.siliconflowKey),
++    provider: initialProvider(siliconflowModel),
++    siliconflowModel,
++    locale: initialLocale(),
++    location: initialLocation(),
++    themePreference: initialThemePreference(),
++    ttsVoice: initialTtsVoice(),
++    ttsPitch: initialTtsPitch(),
++    thinking: read(KEYS.thinking) === 'true',
++    search: read(KEYS.search) === 'true',
++    siderCollapsed: read(KEYS.siderCollapsed) === 'true',
++    systemPrompt: read(KEYS.systemPrompt) ?? '',
++    thinkingLevel: initialThinkingLevel(),
++    autoRead: read(KEYS.autoRead) === 'true',
++    contentGuard: initialContentGuard(),
++    ...initialGlass(),
++  }
++})
  
  export const setLocale = (locale: Locale) => {
-@@ -138,3 +226,64 @@ export const setSiderCollapsed = (siderCollapsed: boolean) => {
+   write(KEYS.locale, locale)
+@@ -119,11 +266,39 @@ export const setTtsVoice = (ttsVoice: TtsVoice) => {
+   useSettings.setState({ ttsVoice })
+ }
+ 
++export const setTtsPitch = (value: number) => {
++  const ttsPitch = clampTtsPitch(value)
++  write(KEYS.ttsPitch, String(ttsPitch))
++  useSettings.setState({ ttsPitch })
++}
++
+ export const setApiKey = (apiKey: string | null) => {
+   write(KEYS.apiKey, apiKey)
+   useSettings.setState({ apiKey })
+ }
+ 
++export const setSiliconflowKey = (siliconflowKey: string | null) => {
++  write(KEYS.siliconflowKey, siliconflowKey)
++  useSettings.setState({ siliconflowKey })
++}
++
++export const setProvider = (provider: ProviderId) => {
++  if (provider === 'siliconflow') {
++    const { siliconflowModel } = useSettings.getState()
++    if (!siliconflowModel) {
++      return
++    }
++  }
++  write(KEYS.provider, provider)
++  useSettings.setState({ provider })
++}
++
++export const setSiliconflowModel = (siliconflowModel: string | null) => {
++  const next = isSiliconflowModelId(siliconflowModel) ? siliconflowModel : null
++  write(KEYS.siliconflowModel, next)
++  useSettings.setState({ siliconflowModel: next })
++}
++
+ export const setThinking = (thinking: boolean) => {
+   write(KEYS.thinking, String(thinking))
+   useSettings.setState({ thinking })
+@@ -138,3 +313,61 @@ export const setSiderCollapsed = (siderCollapsed: boolean) => {
    write(KEYS.siderCollapsed, String(siderCollapsed))
    useSettings.setState({ siderCollapsed })
  }
@@ -5501,10 +7126,7 @@ index 078543b..9ed0a66 100644
 +}
 +
 +export const setGlassOpacity = (value: number) => {
-+  const glassOpacity = Math.min(
-+    GLASS_OPACITY_MAX,
-+    Math.max(GLASS_OPACITY_MIN, Math.round(value))
-+  )
++  const glassOpacity = Math.min(GLASS_OPACITY_MAX, Math.max(GLASS_OPACITY_MIN, Math.round(value)))
 +  const { glassOn } = useSettings.getState()
 +  writeGlass(glassOn, glassOpacity)
 +  useSettings.setState({ glassOpacity })
@@ -5519,7 +7141,410 @@ index 078543b..9ed0a66 100644
 +    }
 +  })
 +}
-\ No newline at end of file
+diff --git a/src/services/siliconflow.ts b/src/services/siliconflow.ts
+new file mode 100644
+index 0000000..eb202f0
+--- /dev/null
++++ b/src/services/siliconflow.ts
+@@ -0,0 +1,198 @@
++/**
++ * 硅基流动（招魂模式）的常量、模型选项合并、实际路由与旧选择兼容。
++ * 控制台选择单个模型后，聊天请求由 api/providers/siliconflow.ts 按这里声明的路由发出。
++ */
++export const SILICONFLOW_API_BASE = 'https://api.siliconflow.cn/v1'
++export const SILICONFLOW_API_PROTOCOL = 'OpenAI Chat Completions'
++/** sk- 是即将过期的旧版 Key，兼容它用于当前验收；旧 Key 全部过期后可只保留 pk- */
++export const SILICONFLOW_KEY_PREFIXES = ['pk-', 'sk-'] as const
++/** 旧版多选缓存键，只用于升级时取一个默认模型 */
++export const SILICONFLOW_MODELS_STORAGE_KEY = 'chat-demo:siliconflow-models'
++/** 任意入口要求重新配置硅基流动 Key 时派发，由控制台组件监听 */
++export const SILICONFLOW_KEY_OPEN_EVENT = 'dsh:siliconflow:key:open'
++
++/** 两个合并选项的稳定 ID；不是真实的硅基流动模型 ID */
++export const SILICONFLOW_STANDARD_COMBO_ID = 'combo:deepseek-r1-v3'
++export const SILICONFLOW_PRO_COMBO_ID = 'combo:deepseek-r1-pro-v3-pro'
++
++export type SiliconflowModelOption = {
++  /** 列表与本地缓存使用的 ID；组合项为合成 ID */
++  id: string
++  /** 列表显示名；OCR 是内部路由，不显示在选项中 */
++  label: string
++  /** 输入栏短标签与提示文字里使用的模型简称 */
++  shortLabel: string
++  /** 模型自身支持图片/视觉输入（V4.1） */
++  vision?: boolean
++  /** 组合项内部路由：深度思考关 / 开对应的模型，以及附件先走的 OCR */
++  combo?: {
++    thinkingOff: string
++    thinkingOn: string
++    ocr: string
++  }
++}
++
++/** 按参考界面先展示的 DeepSeek 模型；OCR 已合入两个组合选项，不再单独列出。 */
++export const SILICONFLOW_MODELS: readonly SiliconflowModelOption[] = [
++  {
++    id: 'deepseek-ai/DeepSeek-V4.1-Flash',
++    label: 'deepseek-ai/DeepSeek-V4.1-Flash',
++    shortLabel: 'V4.1-Flash',
++    vision: true,
++  },
++  {
++    id: 'deepseek-ai/DeepSeek-V4-Flash',
++    label: 'deepseek-ai/DeepSeek-V4-Flash',
++    shortLabel: 'V4-Flash',
++  },
++  {
++    id: 'deepseek-ai/DeepSeek-V4-Pro',
++    label: 'deepseek-ai/DeepSeek-V4-Pro',
++    shortLabel: 'V4-Pro',
++  },
++  { id: 'deepseek-ai/DeepSeek-V3.2', label: 'deepseek-ai/DeepSeek-V3.2', shortLabel: 'V3.2' },
++  {
++    id: 'Pro/deepseek-ai/DeepSeek-V3.2',
++    label: 'Pro/deepseek-ai/DeepSeek-V3.2',
++    shortLabel: 'Pro V3.2',
++  },
++  {
++    id: 'deepseek-ai/DeepSeek-V3.1-Terminus',
++    label: 'deepseek-ai/DeepSeek-V3.1-Terminus',
++    shortLabel: 'V3.1',
++  },
++  {
++    id: 'Pro/deepseek-ai/DeepSeek-V3.1-Terminus',
++    label: 'Pro/deepseek-ai/DeepSeek-V3.1-Terminus',
++    shortLabel: 'Pro V3.1',
++  },
++  {
++    id: SILICONFLOW_STANDARD_COMBO_ID,
++    label: 'R1 + V3',
++    shortLabel: 'R1+V3',
++    combo: {
++      thinkingOff: 'deepseek-ai/DeepSeek-V3',
++      thinkingOn: 'deepseek-ai/DeepSeek-R1',
++      ocr: 'deepseek-ai/DeepSeek-OCR',
++    },
++  },
++  {
++    id: SILICONFLOW_PRO_COMBO_ID,
++    label: 'R1 Pro + V3 Pro',
++    shortLabel: 'R1Pro+V3Pro',
++    combo: {
++      thinkingOff: 'Pro/deepseek-ai/DeepSeek-V3',
++      thinkingOn: 'Pro/deepseek-ai/DeepSeek-R1',
++      ocr: 'deepseek-ai/DeepSeek-OCR',
++    },
++  },
++]
++
++const validModelIds = new Set<string>(SILICONFLOW_MODELS.map((option) => option.id))
++
++/** 是否是当前可选的硅基流动模型选项 */
++export const isSiliconflowModelId = (id: string | null | undefined): id is string =>
++  Boolean(id && validModelIds.has(id))
++
++/**
++ * 之前单独选过的 R1 / V3 迁移到新的组合选项，避免用户已勾选项直接消失。
++ * OCR 不再单独列出，只作为组合内部路由；单独选 OCR 的旧选择不再保留。
++ */
++const LEGACY_SELECTION_ALIASES: Readonly<Record<string, readonly string[]>> = {
++  'deepseek-ai/DeepSeek-R1': [SILICONFLOW_STANDARD_COMBO_ID],
++  'deepseek-ai/DeepSeek-V3': [SILICONFLOW_STANDARD_COMBO_ID],
++  'Pro/deepseek-ai/DeepSeek-R1': [SILICONFLOW_PRO_COMBO_ID],
++  'Pro/deepseek-ai/DeepSeek-V3': [SILICONFLOW_PRO_COMBO_ID],
++}
++
++/** 兼容新旧两种 Key：pk- 或 sk- 开头，且前缀后必须有实际内容 */
++export const isSiliconflowKey = (key: string | null | undefined): boolean => {
++  const value = key?.trim() ?? ''
++  return SILICONFLOW_KEY_PREFIXES.some(
++    (prefix) => value.length > prefix.length && value.startsWith(prefix)
++  )
++}
++
++/** 旧版多选缓存；损坏数据、未知 ID 会被过滤，旧的 R1/V3 会迁移到组合项 */
++export const readSiliconflowSelection = (): string[] => {
++  try {
++    const raw = localStorage.getItem(SILICONFLOW_MODELS_STORAGE_KEY)
++    if (!raw) {
++      return []
++    }
++    const parsed: unknown = JSON.parse(raw)
++    if (!Array.isArray(parsed)) {
++      return []
++    }
++    const selected = new Set<string>()
++    for (const value of parsed) {
++      if (typeof value !== 'string') {
++        continue
++      }
++      if (validModelIds.has(value)) {
++        selected.add(value)
++        continue
++      }
++      for (const alias of LEGACY_SELECTION_ALIASES[value] ?? []) {
++        selected.add(alias)
++      }
++    }
++    return [...selected]
++  } catch {
++    return []
++  }
++}
++
++/** 组合路由后的实际模型在招魂模式输入栏里的短名称 */
++const COMBO_MODEL_LABELS: Readonly<Record<string, string>> = {
++  'deepseek-ai/DeepSeek-R1': 'R1',
++  'deepseek-ai/DeepSeek-V3': 'V3',
++  'Pro/deepseek-ai/DeepSeek-R1': 'R1 Pro',
++  'Pro/deepseek-ai/DeepSeek-V3': 'V3 Pro',
++}
++
++export type SiliconflowRoute = {
++  /** 最终负责回答的模型 */
++  model: string
++  /** 带图片/文件时先调用的 OCR 模型；null 表示不需要 OCR */
++  ocrModel: string | null
++}
++
++/**
++ * 合并选项的路由：
++ * - 标准组合：关深度思考走 V3，开走 R1，附件先过 OCR
++ * - Pro 组合：关走 Pro/V3，开走 Pro/R1，附件共用 DeepSeek-OCR
++ * - 直接模型：保持原模型；V4.1 自带视觉，不走 OCR
++ */
++export const resolveSiliconflowRoute = (
++  optionId: string,
++  { thinking, hasAttachments }: { thinking: boolean; hasAttachments: boolean }
++): SiliconflowRoute | null => {
++  const option = SILICONFLOW_MODELS.find((item) => item.id === optionId)
++  if (!option) {
++    return null
++  }
++  if (!option.combo) {
++    return { model: option.id, ocrModel: null }
++  }
++  return {
++    model: thinking ? option.combo.thinkingOn : option.combo.thinkingOff,
++    ocrModel: hasAttachments ? option.combo.ocr : null,
++  }
++}
++
++/** 招魂模式输入栏里显示的当前实际模型短名（组合按深度思考展开，直接模型用选项短名） */
++export const getSiliconflowDisplayLabel = (
++  optionId: string | null | undefined,
++  thinking: boolean
++): string | null => {
++  const option = SILICONFLOW_MODELS.find((item) => item.id === optionId)
++  if (!option) {
++    return null
++  }
++  if (!option.combo) {
++    return option.shortLabel
++  }
++  const route = resolveSiliconflowRoute(option.id, { thinking, hasAttachments: false })
++  return route ? (COMBO_MODEL_LABELS[route.model] ?? route.model) : option.shortLabel
++}
+diff --git a/src/services/speech/pitch.ts b/src/services/speech/pitch.ts
+new file mode 100644
+index 0000000..491b396
+--- /dev/null
++++ b/src/services/speech/pitch.ts
+@@ -0,0 +1,100 @@
++/**
++ * 朗读变调：WSOLA 时间拉伸 + 重采样，保持时长不变。
++ * 与 dsh-voice-speaker 浏览器端使用同一套算法（纯 JS，无额外依赖）。
++ */
++
++/** 变调时按固定块累积，避免逐网络块处理带来的接缝（约 341ms @ 24kHz） */
++export const PITCH_SHIFT_BLOCK_SIZE = 8192
++
++const wsolaStretch = (x: Float32Array<ArrayBuffer>, stretch: number): Float32Array<ArrayBuffer> => {
++  const frameSize = 1024
++  const overlap = frameSize >> 1
++  const tolerance = overlap >> 1
++  const corrLen = Math.min(256, overlap)
++  const synthesisHop = overlap
++  const analysisHop = synthesisHop / stretch
++  const win = new Float32Array(frameSize)
++  for (let i = 0; i < frameSize; i++) {
++    win[i] = 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / (frameSize - 1))
++  }
++  const pad = tolerance + frameSize
++  const len = x.length
++  const padded = new Float32Array(len + 2 * pad)
++  padded.set(x, pad)
++  const outLen = Math.round(len * stretch)
++  const out = new Float32Array(outLen + frameSize + synthesisHop)
++  const norm = new Float32Array(out.length)
++  let prevTail: Float32Array | null = null
++  const frameCount = Math.ceil(outLen / synthesisHop) + 1
++  for (let i = 0; i < frameCount; i++) {
++    const ideal = pad + i * analysisHop
++    let offset = Math.round(ideal)
++    if (prevTail !== null) {
++      const lo = Math.max(0, offset - tolerance)
++      const hi = Math.min(padded.length - frameSize, offset + tolerance)
++      if (hi >= lo) {
++        let best = -Infinity
++        let bestOffset = lo
++        for (let o = lo; o <= hi; o++) {
++          let dot = 0
++          let energy = 0
++          for (let j = 0; j < corrLen; j++) {
++            const v = padded[o + j]
++            dot += v * prevTail[j]
++            energy += v * v
++          }
++          const ncc = dot / Math.sqrt(energy + 1e-9)
++          if (ncc > best) {
++            best = ncc
++            bestOffset = o
++          }
++        }
++        offset = bestOffset
++      }
++    }
++    const outPos = i * synthesisHop
++    for (let j = 0; j < frameSize; j++) {
++      const idx = offset + j
++      const v = idx < padded.length ? padded[idx] : 0
++      out[outPos + j] += v * win[j]
++      norm[outPos + j] += win[j]
++    }
++    const tail = new Float32Array(corrLen)
++    for (let j = 0; j < corrLen; j++) {
++      const idx = offset + overlap + j
++      tail[j] = idx < padded.length ? padded[idx] : 0
++    }
++    prevTail = tail
++  }
++  const res = new Float32Array(outLen)
++  for (let i = 0; i < outLen; i++) {
++    const n = norm[i]
++    res[i] = n > 1e-8 ? out[i] / n : 0
++  }
++  return res
++}
++
++const resampleTo = (x: Float32Array<ArrayBuffer>, targetLen: number): Float32Array<ArrayBuffer> => {
++  const y = new Float32Array(targetLen)
++  const ratio = (x.length - 1) / Math.max(1, targetLen - 1)
++  for (let i = 0; i < targetLen; i++) {
++    const pos = i * ratio
++    const i0 = Math.floor(pos)
++    const i1 = Math.min(i0 + 1, x.length - 1)
++    const f = pos - i0
++    y[i] = x[i0] * (1 - f) + x[i1] * f
++  }
++  return y
++}
++
++/** 把整段 16-bit PCM 浮点采样按半音升降调，返回等长采样 */
++export const pitchShiftFloat = (
++  x: Float32Array<ArrayBuffer>,
++  semitones: number
++): Float32Array<ArrayBuffer> => {
++  if (!semitones) {
++    return x
++  }
++  const ratio = Math.pow(2, semitones / 12)
++  return resampleTo(wsolaStretch(x, ratio), x.length)
++}
+diff --git a/src/services/speech/readAloud.ts b/src/services/speech/readAloud.ts
+index b459f0f..822030c 100644
+--- a/src/services/speech/readAloud.ts
++++ b/src/services/speech/readAloud.ts
+@@ -4,6 +4,7 @@ import { ApiError } from '../api/client.js'
+ import { classifyApiError } from '../api/errors.js'
+ import { synthesize, TTS_SAMPLE_RATE } from '../api/speech.js'
+ import { useSettings } from '../settings.js'
++import { PITCH_SHIFT_BLOCK_SIZE, pitchShiftFloat } from './pitch.js'
+ 
+ /**
+  * 朗读：同一时间只读一条回复。
+@@ -91,29 +92,25 @@ export const toggleReadAloud = (
+   const context = new AudioContext({ sampleRate: TTS_SAMPLE_RATE })
+   current = { controller, context }
+   useReadAloud.setState({ messageId, status: 'loading' })
+-  // 音色在开始朗读时读取，设置中切换后下一次朗读生效
+-  const { apiKey, ttsVoice } = useSettings.getState()
++  // 音色与变调在开始朗读时读取，设置中切换后下一次朗读生效
++  const { apiKey, ttsVoice, ttsPitch } = useSettings.getState()
+ 
+   void (async () => {
+     let nextTime = 0
+     let lastSource: AudioBufferSourceNode | null = null
+     let rest = new Uint8Array(0)
++    // 变调时按固定块累积：WSOLA 需要足够长的上下文，逐网络块处理会有明显接缝
++    let accumulated = new Float32Array(0)
+     try {
+       const stream = await synthesize(apiKey ?? '', text, ttsVoice, controller.signal)
+       const reader = stream.getReader()
+       controller.signal.addEventListener('abort', () => void reader.cancel().catch(() => {}))
+-      for (;;) {
+-        const { done, value } = await reader.read()
+-        if (done) {
+-          break
+-        }
+-        const bytes = new Uint8Array(rest.length + value.length)
+-        bytes.set(rest)
+-        bytes.set(value, rest.length)
+-        const samples = toFloat32(bytes)
+-        rest = bytes.slice(samples.length * 2)
++
++      const schedule = (
++        samples: Float32Array<ArrayBuffer>
++      ): AudioBufferSourceNode | null => {
+         if (samples.length === 0) {
+-          continue
++          return null
+         }
+         const buffer = context.createBuffer(1, samples.length, TTS_SAMPLE_RATE)
+         buffer.copyToChannel(samples, 0)
+@@ -124,10 +121,41 @@ export const toggleReadAloud = (
+         nextTime = Math.max(nextTime, context.currentTime + (lastSource ? 0 : START_DELAY))
+         source.start(nextTime)
+         nextTime += buffer.duration
+-        lastSource = source
+         if (useReadAloud.getState().status === 'loading') {
+           useReadAloud.setState({ status: 'playing' })
+         }
++        return source
++      }
++
++      for (;;) {
++        const { done, value } = await reader.read()
++        if (done) {
++          break
++        }
++        const bytes = new Uint8Array(rest.length + value.length)
++        bytes.set(rest)
++        bytes.set(value, rest.length)
++        const samples = toFloat32(bytes)
++        rest = bytes.slice(samples.length * 2)
++        if (samples.length === 0) {
++          continue
++        }
++        if (ttsPitch) {
++          const merged = new Float32Array(accumulated.length + samples.length)
++          merged.set(accumulated)
++          merged.set(samples, accumulated.length)
++          accumulated = merged
++          while (accumulated.length >= PITCH_SHIFT_BLOCK_SIZE) {
++            const block = accumulated.slice(0, PITCH_SHIFT_BLOCK_SIZE)
++            accumulated = accumulated.slice(PITCH_SHIFT_BLOCK_SIZE)
++            lastSource = schedule(pitchShiftFloat(block, ttsPitch))
++          }
++        } else {
++          lastSource = schedule(samples)
++        }
++      }
++      if (ttsPitch && accumulated.length > 0) {
++        lastSource = schedule(pitchShiftFloat(accumulated, ttsPitch))
+       }
+       if (lastSource) {
+         lastSource.onended = () => finish(controller)
 diff --git a/src/services/wallpapers.ts b/src/services/wallpapers.ts
 new file mode 100644
 index 0000000..7fecbe1
